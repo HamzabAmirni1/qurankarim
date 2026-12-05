@@ -1,0 +1,14 @@
+{
+  "latestVersionCode": 5,
+  "latestVersionName": "3.2",
+  "forceUpdate": false,
+  "apkDownloadUrl": "https://hamzaamirni.netlify.app/#apps",
+  "releaseNotes": "المساعد الإسلامي الذكي مع بطاقات الأسئلة، مشغل شريط الإشعارات، والتحميل التلقائي مع التقدم والإيقاف الفوري.",
+  "broadcast": {
+    "id": "welcome_v32",
+    "active": false,
+    "title": "",
+    "body": "",
+    "section": "home"
+  }
+}

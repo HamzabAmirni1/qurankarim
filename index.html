@@ -3,19 +3,28 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/favicon.png" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
     <link rel="manifest" href="/manifest.json" />
-    <meta name="theme-color" content="#047857" />
-    <title>القرآن الكريم - استماع وتحميل</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Cairo:wght@300;400;600;700&family=Scheherazade+New:wght@400;700&display=swap" rel="stylesheet">
+    <meta name="theme-color" content="#065f46" />
+    <title>تطبيق القرآن الكريم - استماع وتحميل</title>
+    <style>html, body { background-color: #065f46; margin: 0; }
+      .boot-shell { min-height: 100dvh; background: radial-gradient(circle at 50% 34%, #087a5b 0%, #065f46 48%, #022c22 100%); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.75rem; font-family: system-ui, -apple-system, sans-serif; text-align: center; padding: 1.5rem; }
+      .boot-bismillah { color: #f6d97e; font-size: 1.35rem; font-family: Georgia, serif; }
+      .boot-title { font-size: 2rem; font-weight: 700; }
+    </style>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Cairo:wght@300;400;600;700&family=Scheherazade+New:wght@400;700&display=swap" media="print" onload="this.media='all'">
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Cairo:wght@300;400;600;700&family=Scheherazade+New:wght@400;700&display=swap"></noscript>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot-shell">
+        <div class="boot-bismillah">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</div>
+        <div class="boot-title">تطبيق القرآن الكريم</div>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
     <script>
-      if ('serviceWorker' in navigator) {
+      if ('serviceWorker' in navigator && !window.Capacitor?.isNativePlatform()) {
         window.addEventListener('load', () => {
           navigator.serviceWorker.register('/sw.js');
         });

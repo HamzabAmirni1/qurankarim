@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">تطبيق القرآن الكريم</string>
+    <string name="title_activity_main">تطبيق القرآن الكريم</string>
+    <string name="package_name">com.hamzaamirni.qurankarim</string>
+    <string name="custom_url_scheme">com.hamzaamirni.qurankarim</string>
+</resources>

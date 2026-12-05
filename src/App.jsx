@@ -1,50 +1,152 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import axios from 'axios';
 import {
   Play, Pause, Download, Search, Loader2,
-  Heart, BookOpen, User, X, Moon, Sun,
+  Heart, BookOpen, X, Moon, Sun,
   MessageCircle, Instagram, Youtube, Facebook, Send, Globe, Bookmark,
-  Sunrise, Sunset, MoonStar, Info, BookCheck, MapPin, SkipForward, SkipBack, Calendar, Award, CheckCircle, Clock
+  Sunrise, Sunset, MoonStar, BookCheck, MapPin, SkipForward, SkipBack,
+  CheckCircle, Clock, WifiOff, Menu, Bell, LayoutGrid, List, ChevronDown, Bot, DownloadCloud,
+  Copy, Share2, RotateCcw, ChevronLeft, ChevronRight, Sparkles, BookText,
+  Volume2, Repeat, Maximize2, Image as ImageIcon, Languages, Type, Check
 } from 'lucide-react';
+import { QURAN_FONTS } from './data/quranFonts';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from './supabase';
 import confetti from 'canvas-confetti';
-import { CHALLENGES_DATA } from './data/challenges';
+import { SURAH_META } from './data/surahMeta';
+import { t } from './i18n';
+import Onboarding from './components/Onboarding';
+import BatchDownloader from './components/BatchDownloader';
+import Drawer from './components/Drawer';
+import BottomNav from './components/BottomNav';
+import HomeView from './components/HomeView';
+import QuranSearchView from './components/QuranSearchView';
+import HifzPlannerView from './components/HifzPlannerView';
+import QiblaView from './components/QiblaView';
+import FavoritesView from './components/FavoritesView';
+import SettingsView from './components/SettingsView';
+import NotificationCenterView from './components/NotificationCenterView';
+import SurahPickerModal from './components/SurahPickerModal';
+import IslamicAssistantView from './components/IslamicAssistantView';
+import DownloadsManagerView from './components/DownloadsManagerView';
+import LaunchSplash from './components/LaunchSplash';
+import ImeInput from './components/ImeInput';
+import TasbihView from './components/TasbihView';
+import {
+  loadDownloadSettings,
+  saveDownloadSettings,
+  loadAudioMetadataIndex,
+  upsertMetadataEntry,
+  verifyAndPruneMetadataIndex,
+  canAutoDownloadNow,
+  executeManagedDownload,
+  removeDownloadedEntry,
+  removeReciterEntries,
+  clearAllOfflineDownloads,
+  makeAudioEntryKey,
+} from './services/downloadManager';
+import { App as CapApp } from '@capacitor/app';
+import { LocalNotifications } from '@capacitor/local-notifications';
+import { UpdateAndBroadcastOverlay } from './components/UpdateAndBroadcastModal';
+import {
+  checkRemoteUpdatesAndBroadcasts,
+  markBroadcastSeen,
+  trackAppUserPresence,
+} from './services/remoteConfigService';
+import {
+  loadNotificationPrefs,
+  saveNotificationPrefs,
+  syncAllLocalNotifications,
+  scheduleSnoozeNotification,
+  requestNotificationPermissions,
+} from './notifications/notificationEngine';
+import IbadahTrackerView from './components/IbadahTrackerView';
+import JourneyStatsView from './components/JourneyStatsView';
+import AudioPlayerModal from './components/AudioPlayerModal';
+import {
+  HijriCalendarView,
+  RamadanModeView,
+  DailyChallengesView,
+} from './components/CalendarRamadanView';
+import {
+  TajwidView,
+  LearnPrayerView,
+  HadithsView,
+  ProphetsStoriesView,
+  Names99View,
+  IslamicQuizView,
+} from './components/IslamicLearningViews';
+import {
+  isNativePlatform,
+  OAUTH_REDIRECT_URL,
+  syncStatusBar,
+  hideSplashScreen,
+  registerMobileListeners,
+  getDeviceCoordinates,
+  openExternalUrl,
+  closeExternalBrowser,
+  getPlayableAudioSource,
+  getSurahFileName,
+  listDownloadedSurahsForReciter,
+  updateMediaSession,
+  shareTextContent,
+  shareCanvasDataUrl,
+} from './mobile';
 import './App.css';
+
+const MotionDiv = motion.div;
 
 const API_BASE = 'https://mp3quran.net/api/v3';
 const PRAYER_API = 'https://api.aladhan.com/v1/timingsByCity';
 const TAFSIR_API = 'https://quranenc.com/api/v1/translation/aya/arabic_moyassar';
 const ADHKAR_URL = 'https://raw.githubusercontent.com/nawafalqari/azkar-api/56df51279ab6eb86dc2f6202c7de26c8948331c1/azkar.json';
-const HISN_AL_MUSLIM = {
-  "أذكار الصباح": [
-    { content: "أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لا إِلَهَ إِلا اللَّهُ وَحْدَهُ لا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ", count: 1, ref: "مسلم" },
-    { content: "اللَّهُمَّ بِكَ أَصْبَحْنَا، وَبِكَ أَمْسَيْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ وَإِلَيْكَ النُّشُورُ", count: 1, ref: "الترمذي" },
-    { content: "يَا حَيُّ يَا قَيُّومُ بِرَحْمَتِكَ أَسْتَغِيثُ أَصْلِحْ لِي شَأْنِي كُلَّهُ وَلَا تَكِلْنِي إِلَى نَفْسِي طَرْفَةَ عَيْنٍ", count: 1, ref: "الحاكم (صحيح)" }
-  ],
-  "أذكار المساء": [
-    { content: "أَمْسَيْنَا وَأَمْسَى الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لا إِلَهَ إِلا اللَّهُ وَحْدَهُ لا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ", count: 1, ref: "مسلم" },
-    { content: "اللَّهُمَّ بِكَ أَمْسَيْنَا، وَبِكَ أَصْبَحْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ وَإِلَيْكَ الْمَصِيرُ", count: 1, ref: "الترمذي" }
-  ],
-  "أذكار النوم": [
-    { content: "بِاسْمِكَ رَبِّي وَضَعْتُ جَنْبِي، وَبِكَ أَرْفَعُهُ، فَإِنْ أَمْسَكْتَ نَفْسِي فَارْحَمْهَا، وَإِنْ أَرْسَلْتَهَا فَاحْفَظْهَا، بِمَا تَحْفَظُ بِهِ عِبَادَكَ الصَّالِحِينَ", count: 1, ref: "البخاري ومسلم" }
-  ]
+const APP_SITE_URL = 'https://qurankarimapp.netlify.app/';
+const DEFAULT_OFFLINE_PRAYERS = {
+  Fajr: '05:35',
+  Sunrise: '07:05',
+  Dhuhr: '13:20',
+  Asr: '16:30',
+  Maghrib: '18:50',
+  Isha: '20:10',
 };
 
-const DUAS_DATA = {
-  "أدعية قرآنية": [
-    { text: "رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً وَقِنَا عَذَابَ النَّارِ", src: "سورة البقرة" },
-    { text: "رَبَّنَا لَا تُزِغْ قُلُوبَنَا بَعْدَ إِذْ هَدَيْتَنَا وَهَبْ لَنَا مِنْ لَدُنْكَ رَحْمَةً إِنَّكَ أَنْتَ الْوَهَّابُ", src: "سورة آل عمران" },
-    { text: "رَبِّ اجْعَلْنِي مُقِيمَ الصَّلَاةِ وَمِنْ ذُرِّيَّتِي رَبَّنَا وَتَقَبَّلْ دُعَاءِ", src: "سورة إبراهيم" }
+const AUTHENTIC_ADHKAR_PRESETS = {
+  'أذكار الصباح': [
+    { content: 'أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لا إِلَهَ إِلا اللَّهُ وَحْدَهُ لا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ', count: 1, ref: 'صحيح مسلم' },
+    { content: 'اللَّهُمَّ بِكَ أَصْبَحْنَا، وَبِكَ أَمْسَيْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ وَإِلَيْكَ النُّشُورُ', count: 1, ref: 'الترمذي' },
+    { content: 'يَا حَيُّ يَا قَيُّومُ بِرَحْمَتِكَ أَسْتَغِيثُ أَصْلِحْ لِي شَأْنِي كُلَّهُ وَلَا تَكِلْنِي إِلَى نَفْسِي طَرْفَةَ عَيْنٍ', count: 3, ref: 'الحاكم (صحيح)' },
   ],
-  "أدعية الاستغفار": [
-    { text: "اللَّهُمَّ أَنْتَ رَبِّي لا إِلَهَ إِلا أَنْتَ ، خَلَقْتَنِي وَأَنَا عَبْدُكَ ، وَأَنَا عَلَى عَهْدِكَ وَوَعْدِكَ مَا اسْتَطَعْتُ", src: "سيد الاستغفار" },
-    { text: "رَبِّ اغْفِرْ لِي وَتُبْ عَلَيَّ إِنَّكَ أَنْتَ التَّوَّابُ الرَّحِيمُ", src: "سنن أبي داود" }
+  'أذكار المساء': [
+    { content: 'أَمْسَيْنَا وَأَمْسَى الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لا إِلَهَ إِلا اللَّهُ وَحْدَهُ لا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ', count: 1, ref: 'صحيح مسلم' },
+    { content: 'اللَّهُمَّ بِكَ أَمْسَيْنَا، وَبِكَ أَصْبَحْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ وَإِلَيْكَ الْمَصِيرُ', count: 1, ref: 'الترمذي' },
   ],
-  "أدعية تيسير الأمور": [
-    { text: "اللَّهُمَّ لا سَهْلَ إِلا مَا جَعَلْتَهُ سَهْلاً ، وَأَنْتَ تَجْعَلُ الْحَزْنَ إِذَا شِئْتَ سَهْلاً", src: "صحيح ابن حبان" },
-    { text: "يَا حَيُّ يَا قَيُّومُ بِرَحْمَتِكَ أَسْتَغِيثُ أَصْلِحْ لِي شَأْنِي كُلَّهُ وَلَا تَكِلْنِي إِلَى نَفْسِي طَرْفَةَ عَيْنٍ", src: "الترمذي" }
-  ]
+  'أذكار النوم': [
+    { content: 'بِاسْمِكَ رَبِّي وَضَعْتُ جَنْبِي، وَبِكَ أَرْفَعُهُ، فَإِنْ أَمْسَكْتَ نَفْسِي فَارْحَمْهَا، وَإِنْ أَرْسَلْتَهَا فَاحْفَظْهَا، بِمَا تَحْفَظُ بِهِ عِبَادَكَ الصَّالِحِينَ', count: 1, ref: 'البخاري ومسلم' },
+    { content: 'اللَّهُمَّ قِنِي عَذَابَكَ يَوْمَ تَبْعَثُ عِبَادَكَ', count: 3, ref: 'أبو داود والترمذي' },
+  ],
+  'أذكار الاستيقاظ': [
+    { content: 'الْحَمْدُ لِلَّهِ الَّذِي أَحْيَانَا بَعْدَ مَا أَمَاتَنَا وَإِلَيْهِ النُّشُورُ', count: 1, ref: 'صحيح البخاري' },
+    { content: 'الْحَمْدُ لِلَّهِ الَّذِي عَافَانِي فِي جَسَدِي، وَرَدَّ عَلَيَّ رُوحِي، وَأَذِنَ لِي بِذِكْرِهِ', count: 1, ref: 'الترمذي' },
+  ],
+  'أذكار بعد الصلاة': [
+    { content: 'أَسْتَغْفِرُ اللَّهَ (ثَلاثًا) اللَّهُمَّ أَنْتَ السَّلَامُ، وَمِنْكَ السَّلَامُ، تَبَارَكْتَ يَا ذَا الْجَلَالِ وَالْإِكْرَامِ', count: 1, ref: 'صحيح مسلم' },
+    { content: 'سُبْحَانَ اللَّهِ، وَالْحَمْدُ لِلَّهِ، وَاللَّهُ أَكْبَرُ (ثَلاثًا وَثَلاثِينَ)، لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ', count: 33, ref: 'صحيح مسلم' },
+  ],
+  'أذكار الدخول والخروج': [
+    { content: 'بِسْمِ اللَّهِ، تَوَكَّلْتُ عَلَى اللَّهِ، وَلَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللَّهِ (عند الخروج من المنزل)', count: 1, ref: 'أبو داود والترمذي' },
+    { content: 'اللَّهُمَّ افْتَحْ لِي أَبْوَابَ رَحْمَتِكَ (عند دخول المسجد)', count: 1, ref: 'صحيح مسلم' },
+    { content: 'اللَّهُمَّ إِنِّي أَسْأَلُكَ مِنْ فَضْلِكَ (عند الخروج من المسجد)', count: 1, ref: 'صحيح مسلم' },
+  ],
+  'أدعية قرآنية': [
+    { content: 'رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً وَقِنَا عَذَابَ النَّارِ', count: 1, ref: 'سورة البقرة: 201' },
+    { content: 'رَبَّنَا لَا تُزِغْ قُلُوبَنَا بَعْدَ إِذْ هَدَيْتَنَا وَهَبْ لَنَا مِنْ لَدُنْكَ رَحْمَةً إِنَّكَ أَنْتَ الْوَهَّابُ', count: 1, ref: 'سورة آل عمران: 8' },
+    { content: 'رَبِّ اجْعَلْنِي مُقِيمَ الصَّلَاةِ وَمِنْ ذُرِّيَّتِي رَبَّنَا وَتَقَبَّلْ دُعَاءِ', count: 1, ref: 'سورة إبراهيم: 40' },
+  ],
+  'أدعية نبوية': [
+    { content: 'اللَّهُمَّ أَنْتَ رَبِّي لا إِلَهَ إِلا أَنْتَ، خَلَقْتَنِي وَأَنَا عَبْدُكَ، وَأَنَا عَلَى عَهْدِكَ وَوَعْدِكَ مَا اسْتَطَعْتُ، أَعُوذُ بِكَ مِنْ شَرِّ مَا صَنَعْتُ، أَبُوءُ لَكَ بِنِعْمَتِكَ عَلَيَّ، وَأَبُوءُ بِذَنْبِي فَاغْفِرْ لِي فَإِنَّهُ لا يَغْفِرُ الذُّنُوبَ إِلا أَنْتَ', count: 1, ref: 'سيد الاستغفار - البخاري' },
+    { content: 'اللَّهُمَّ لا سَهْلَ إِلا مَا جَعَلْتَهُ سَهْلاً، وَأَنْتَ تَجْعَلُ الْحَزْنَ إِذَا شِئْتَ سَهْلاً', count: 1, ref: 'صحيح ابن حبان' },
+    { content: 'اللَّهُمَّ إِنِّي أَسْأَلُكَ الْهُدَى وَالتُّقَى وَالْعَفَافَ وَالْغِنَى', count: 1, ref: 'صحيح مسلم' },
+  ],
 };
 
 const SOCIAL_LINKS = [
@@ -57,205 +159,1657 @@ const SOCIAL_LINKS = [
   { name: 'صفحة الفيسبوك', icon: <Facebook size={18} />, url: 'https://www.facebook.com/profile.php?id=61564527797752' },
   { name: 'يوتيوب', icon: <Youtube size={18} />, url: 'https://www.youtube.com/@Hamzaamirni01' },
   { name: 'تلغرام', icon: <Send size={18} />, url: 'https://t.me/hamzaamirni' },
+  { name: 'موقع التطبيق', icon: <Globe size={18} />, url: APP_SITE_URL },
   { name: 'موقعي الشخصي', icon: <Globe size={18} />, url: 'https://hamzaamirni.netlify.app' }
 ];
 
 const MOROCCAN_CITIES = [
-  "Agadir", "Al Hoceima", "Arfoud", "Assilah", "Azemour", "Azilal", "Azrou", "Ben Slimane", "Bengrire", "Beni Mellal", "Berkane", "Berrechid", "Bouarfa", "Boujad", "Boujdour", "Boulemane", "Bouznika", "Casablanca", "Chefchaouen", "Dakhla", "El Jadida", "El Kelaa des Sraghna", "Errachidia", "Essaouira", "Fes", "Figuig", "Guelmim", "Guercif", "Ifrane", "Kenitra", "Khemisset", "Khenifra", "Khouribga", "Ksar El Kebir", "Laayoune", "Larache", "Marrakesh", "Meknes", "Midelt", "Missour", "Mohammedia", "Nador", "Ouarzazate", "Oued Zem", "Oujda", "Rabat", "Safi", "Sefrou", "Settat", "Sidi Ifni", "Sidi Kacem", "Sidi Slimane", "Skhirat", "Smara", "Tan-Tan", "Tangier", "Taourirt", "Taroudant", "Tata", "Taza", "Temara", "Tetouan", "Tifelt", "Tinghir", "Tiznit", "Youssoufia", "Zagora"
+  'Agadir', 'Al Hoceima', 'Arfoud', 'Assilah', 'Azemour', 'Azilal', 'Azrou', 'Ben Slimane',
+  'Bengrire', 'Beni Mellal', 'Berkane', 'Berrechid', 'Bouarfa', 'Boujad', 'Boujdour',
+  'Boulemane', 'Bouznika', 'Casablanca', 'Chefchaouen', 'Dakhla', 'El Jadida',
+  'El Kelaa des Sraghna', 'Errachidia', 'Essaouira', 'Fes', 'Figuig', 'Guelmim', 'Guercif',
+  'Ifrane', 'Kenitra', 'Khemisset', 'Khenifra', 'Khouribga', 'Ksar El Kebir', 'Laayoune',
+  'Larache', 'Marrakesh', 'Meknes', 'Midelt', 'Missour', 'Mohammedia', 'Nador', 'Ouarzazate',
+  'Oued Zem', 'Oujda', 'Rabat', 'Safi', 'Sefrou', 'Settat', 'Sidi Ifni', 'Sidi Kacem',
+  'Sidi Slimane', 'Skhirat', 'Smara', 'Tan-Tan', 'Tangier', 'Taourirt', 'Taroudant', 'Tata',
+  'Taza', 'Temara', 'Tetouan', 'Tifelt', 'Tinghir', 'Tiznit', 'Youssoufia', 'Zagora'
 ].sort();
+
+function enrichSurahs(rawList = []) {
+  return rawList.map((s) => {
+    const meta = SURAH_META[s.id] || {};
+    return {
+      ...s,
+      englishName: s.englishName || meta.en || `Surah ${s.id}`,
+      numberOfAyahs: s.numberOfAyahs || meta.ayahs || null,
+      revelationType: s.revelationType || meta.rev || (s.makkia === 1 ? 'Meccan' : 'Medinan'),
+    };
+  });
+}
+
+function resolveEffectiveTheme(mode) {
+  if (mode === 'auto') {
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return mode === 'dark' ? 'dark' : 'light';
+}
 
 function App() {
   const [reciters, setReciters] = useState([]);
   const [selectedReciter, setSelectedReciter] = useState(null);
   const [surahs, setSurahs] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [revelationFilter, setRevelationFilter] = useState('all');
+  const [surahSort, setSurahSort] = useState('order');
+  const [surahViewMode, setSurahViewMode] = useState('grid');
+
+  // Audio Player States
   const [currentSurah, setCurrentSurah] = useState(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [loading, setLoading] = useState(true);
   const [progress, setProgress] = useState(0);
-  const [activeTab, setActiveTab] = useState(localStorage.getItem('activeTab') || 'all');
-  const [theme, setTheme] = useState(localStorage.getItem('theme') || 'dark');
+  const [audioCurrentTime, setAudioCurrentTime] = useState(0);
+  const [audioDuration, setAudioDuration] = useState(0);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [volume, setVolume] = useState(1);
+  const [repeatSurah, setRepeatSurah] = useState(false);
+  const [continuousPlay, setContinuousPlay] = useState(() => localStorage.getItem('continuousPlay') !== 'false');
+  const [fullPlayerOpen, setFullPlayerOpen] = useState(false);
+  const [aiInitialPrompt, setAiInitialPrompt] = useState('');
+
+  const [downloadSettings, setDownloadSettings] = useState(() => loadDownloadSettings());
+  const [downloadedEntries, setDownloadedEntries] = useState(() => loadAudioMetadataIndex());
+  const [downloadQueue, setDownloadQueue] = useState([]);
+
+  const [activeSection, setActiveSection] = useState(() => localStorage.getItem('activeSection') || 'home');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const [themeMode, setThemeMode] = useState(() => localStorage.getItem('themeMode') || localStorage.getItem('theme') || 'light');
+  const effectiveTheme = resolveEffectiveTheme(themeMode);
+
+  const [language, setLanguage] = useState(() => localStorage.getItem('language') || 'ar');
+  const [showLaunchSplash, setShowLaunchSplash] = useState(true);
+  const [initProgress, setInitProgress] = useState(20);
+  const [showOnboarding, setShowOnboarding] = useState(() => localStorage.getItem('onboardingCompleted') !== 'true');
   const [notification, setNotification] = useState(null);
 
-  const [user, setUser] = useState(null);
-  const [favorites, setFavorites] = useState([]);
-  const [lastRead, setLastRead] = useState(JSON.parse(localStorage.getItem('lastRead')) || null);
+  const [playbackPreference, setPlaybackPreference] = useState(
+    () => localStorage.getItem('playbackPreference') || (navigator.onLine === false ? 'offline' : 'online')
+  );
+  const [downloadedSurahIds, setDownloadedSurahIds] = useState([]);
+  const [playingOffline, setPlayingOffline] = useState(false);
+  const [batchState, setBatchState] = useState({
+    active: false,
+    paused: false,
+    currentSurahName: '',
+    completed: 0,
+    total: 0,
+    failedCount: 0,
+    percent: 0,
+    filePercent: 0,
+  });
+  const [updateInfo, setUpdateInfo] = useState(null);
+  const [remoteAnnouncement, setRemoteAnnouncement] = useState(null);
 
+  const [user, setUser] = useState(null);
+  const [favorites, setFavorites] = useState(() => JSON.parse(localStorage.getItem('local_favorites') || '[]'));
+  const [favoriteAyahs, setFavoriteAyahs] = useState(() => JSON.parse(localStorage.getItem('favorite_ayahs') || '[]'));
+  const [bookmarks, setBookmarks] = useState(() => JSON.parse(localStorage.getItem('reading_bookmarks') || '[]'));
+  const [pinnedMarks, setPinnedMarks] = useState(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('reading_pinned_marks') || '{}');
+      return raw && typeof raw === 'object' ? raw : {};
+    } catch {
+      return {};
+    }
+  });
+  const [flashAyahNum, setFlashAyahNum] = useState(null);
+  const [notes, setNotes] = useState(() => JSON.parse(localStorage.getItem('personal_notes') || '[]'));
+  const [lastRead, setLastRead] = useState(
+    () => JSON.parse(localStorage.getItem('lastRead') || localStorage.getItem('lastReadBook') || 'null')
+  );
+
+  // Reading Room States
   const [readingSurah, setReadingSurah] = useState(null);
   const [surahText, setSurahText] = useState(null);
   const [readingLoading, setReadingLoading] = useState(false);
+  const [activeAyah, setActiveAyah] = useState(null);
+  const [showTranslation, setShowTranslation] = useState(false);
+  const [surahTranslation, setSurahTranslation] = useState(null);
+  const [repeatAyah, setRepeatAyah] = useState(false);
   const [selectedTafsir, setSelectedTafsir] = useState(null);
+  const [tafsirModalOpen, setTafsirModalOpen] = useState(false);
+  const [tafsirModalError, setTafsirModalError] = useState('');
+  const [playingAyahKey, setPlayingAyahKey] = useState('');
+  const [locationPromptOpen, setLocationPromptOpen] = useState(false);
   const [tafsirLoading, setTafsirLoading] = useState(false);
-  const [readingFontSize, setReadingFontSize] = useState(parseInt(localStorage.getItem('readingFontSize')) || 28);
-  const [readingTheme, setReadingTheme] = useState(localStorage.getItem('readingTheme') || 'sepia');
+  const [readingFontSize, setReadingFontSize] = useState(() => parseInt(localStorage.getItem('readingFontSize'), 10) || 28);
+  const [readingFontFamily, setReadingFontFamily] = useState(() => {
+    const saved = localStorage.getItem('readingFontFamily');
+    return QURAN_FONTS.some((f) => f.id === saved) ? saved : QURAN_FONTS[0].id;
+  });
+  const [fontPickerOpen, setFontPickerOpen] = useState(false);
+  const [readingTheme, setReadingTheme] = useState(() => localStorage.getItem('readingTheme') || 'sepia');
 
-  // New Tafsir Tab States
+  // Tafsir Tab
   const [tafsirSurahId, setTafsirSurahId] = useState(1);
+  const [tafsirSurahPickerOpen, setTafsirSurahPickerOpen] = useState(false);
   const [tafsirAyahId, setTafsirAyahId] = useState(1);
   const [independentTafsir, setIndependentTafsir] = useState(null);
 
-  const [prayerTimes, setPrayerTimes] = useState(null);
-  const [city, setCity] = useState(localStorage.getItem('city') || 'Casablanca');
-  const [adhkar, setAdhkar] = useState({});
-  const [selectedAdhkarCategory, setSelectedAdhkarCategory] = useState(null);
-  const [installPrompt, setInstallPrompt] = useState(null);
-  const [showInstallBanner, setShowInstallBanner] = useState(false);
+  // Prayers & Notifications
+  const [prayerTimes, setPrayerTimes] = useState(
+    () => JSON.parse(localStorage.getItem('cached_prayers') || 'null')?.timings || DEFAULT_OFFLINE_PRAYERS
+  );
+  const [city, setCity] = useState(() => localStorage.getItem('city') || 'Casablanca');
+  const [prayerMethod, setPrayerMethod] = useState(() => parseInt(localStorage.getItem('prayerMethod'), 10) || 3);
+  const [notifPrefs, setNotifPrefs] = useState(() => loadNotificationPrefs());
+  const notificationsEnabled = Boolean(notifPrefs.masterEnabled);
+  const setNotificationsEnabled = (val) => {
+    setNotifPrefs((prev) => {
+      const next = { ...prev, masterEnabled: Boolean(val) };
+      saveNotificationPrefs(next);
+      return next;
+    });
+  };
+  const handleUpdateNotifPrefs = (nextPrefs) => {
+    saveNotificationPrefs(nextPrefs);
+    setNotifPrefs(nextPrefs);
+  };
 
-  // --- New features from khatawat-elmuslim ---
-  // Khatma Planner
-  const [khatmaPlan, setKhatmaPlan] = useState(JSON.parse(localStorage.getItem('khatmaPlan')) || null);
-  const [completedKhatmaDays, setCompletedKhatmaDays] = useState(JSON.parse(localStorage.getItem('completedKhatmaDays')) || []);
-  const [khatmaInputs, setKhatmaInputs] = useState({ khatmas: 1, days: 30, sessions: 5 });
-  
-  // 30-Day Challenge
-  const [hijriDay, setHijriDay] = useState(parseInt(localStorage.getItem('hijri_day')) || 1);
-  const [hijriDateStr, setHijriDateStr] = useState('');
+  // Adhkar
+  const [adhkar, setAdhkar] = useState(AUTHENTIC_ADHKAR_PRESETS);
+  const [selectedAdhkarCategory, setSelectedAdhkarCategory] = useState('أذكار الصباح');
+  const [adhkarCounts, setAdhkarCounts] = useState({});
+
+  // Khatma Planner & 30-Day Challenge
+  const [khatmaPlan, setKhatmaPlan] = useState(() => JSON.parse(localStorage.getItem('khatmaPlan') || 'null'));
+  const [completedKhatmaDays, setCompletedKhatmaDays] = useState(() => JSON.parse(localStorage.getItem('completedKhatmaDays') || '[]'));
+  const [khatmaInputs, setKhatmaInputs] = useState({ khatmas: 1, days: 30, sessions: 5, reminderTime: '20:00' });
+  const [hijriDay, setHijriDay] = useState(() => parseInt(localStorage.getItem('hijri_day'), 10) || 1);
+  const [hijriDateStr, setHijriDateStr] = useState(() => {
+    try {
+      return new Intl.DateTimeFormat('ar-SA-u-ca-islamic', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }).format(new Date());
+    } catch {
+      return '';
+    }
+  });
   const [challengeCompleted, setChallengeCompleted] = useState(false);
 
-  // Top Bar Info
-  const [nextPrayerInfo, setNextPrayerInfo] = useState({ name: 'المغرب', countdown: '' });
-  const [currentTimeStr, setCurrentTimeStr] = useState('');
+  // Real Ibadah & Activity Tracking
+  const [ibadahLog, setIbadahLog] = useState(() => JSON.parse(localStorage.getItem('ibadah_log') || '{}'));
+  const [activityStats, setActivityStats] = useState(() =>
+    JSON.parse(
+      localStorage.getItem('activity_stats') ||
+        JSON.stringify({ surahsOpened: [], totalPagesRead: 0, readingDays: [], totalTasbih: 0, adhkarToday: 0, pagesToday: 0, lastDay: '' })
+    )
+  );
+
+  const [nextPrayerInfo, setNextPrayerInfo] = useState({ key: 'Maghrib', name: 'المغرب', time: '', countdown: '--:--:--' });
+  const [currentPrayerKey, setCurrentPrayerKey] = useState('Asr');
 
   const audioRef = useRef(new Audio());
+  const ayahAudioRef = useRef(new Audio());
+  const repeatAyahRef = useRef(false);
+  const repeatSurahRef = useRef(repeatSurah);
+  const continuousPlayRef = useRef(true);
+  const nextSurahCallbackRef = useRef(null);
+  const prevSurahCallbackRef = useRef(null);
+  const batchCancelRef = useRef(false);
+  const offlineQuranRef = useRef(null);
+  const selectedReciterRef = useRef(selectedReciter);
+  const syncDownloadsRef = useRef(null);
+  const userRef = useRef(user);
+  const uiStateRef = useRef({ drawerOpen: false, fullPlayerOpen: false, readingSurah: null, tafsirModalOpen: false, locationPromptOpen: false, activeSection: 'home' });
 
   useEffect(() => {
-    document.body.setAttribute('data-theme', theme);
-    localStorage.setItem('theme', theme);
-  }, [theme]);
+    repeatAyahRef.current = repeatAyah;
+  }, [repeatAyah]);
 
   useEffect(() => {
-    localStorage.setItem('readingFontSize', readingFontSize);
-  }, [readingFontSize]);
+    repeatSurahRef.current = repeatSurah;
+  }, [repeatSurah]);
 
   useEffect(() => {
-    localStorage.setItem('readingTheme', readingTheme);
-  }, [readingTheme]);
+    selectedReciterRef.current = selectedReciter;
+  }, [selectedReciter]);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  useEffect(() => {
+    uiStateRef.current = { drawerOpen, fullPlayerOpen, readingSurah, tafsirModalOpen, locationPromptOpen, activeSection };
+  }, [drawerOpen, fullPlayerOpen, readingSurah, tafsirModalOpen, locationPromptOpen, activeSection]);
+
+  useEffect(() => {
+    localStorage.setItem('activeSection', activeSection);
+  }, [activeSection]);
+
+  useEffect(() => {
+    document.body.setAttribute('data-theme', effectiveTheme);
+    localStorage.setItem('themeMode', themeMode);
+    localStorage.setItem('theme', effectiveTheme);
+    syncStatusBar(effectiveTheme);
+  }, [themeMode, effectiveTheme]);
+
+  useEffect(() => { localStorage.setItem('language', language); }, [language]);
+  useEffect(() => { localStorage.setItem('readingFontSize', String(readingFontSize)); }, [readingFontSize]);
+  useEffect(() => { localStorage.setItem('readingFontFamily', readingFontFamily); }, [readingFontFamily]);
+  useEffect(() => { localStorage.setItem('readingTheme', readingTheme); }, [readingTheme]);
+  useEffect(() => { localStorage.setItem('prayerMethod', String(prayerMethod)); }, [prayerMethod]);
+  useEffect(() => { localStorage.setItem('notificationsEnabled', String(notificationsEnabled)); }, [notificationsEnabled]);
+
+  const notifPrefsRef = useRef(notifPrefs);
+  useEffect(() => {
+    notifPrefsRef.current = notifPrefs;
+  }, [notifPrefs]);
+
+  useEffect(() => {
+    if (isNativePlatform() && !localStorage.getItem('notif_perm_asked_v1')) {
+      localStorage.setItem('notif_perm_asked_v1', '1');
+      requestNotificationPermissions().catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      syncAllLocalNotifications({
+        prefs: notifPrefs,
+        prayerTimes,
+        city,
+        language,
+        ibadahLog,
+        activityStats,
+        khatmaPlan,
+        lastRead,
+      }).catch(() => {});
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [notifPrefs, prayerTimes, city, language, ibadahLog, activityStats, khatmaPlan, lastRead]);
+
+  useEffect(() => {
+    if (!isNativePlatform()) return undefined;
+    let listenerHandle = null;
+    LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
+      const actionId = event?.actionId;
+      const extra = event?.notification?.extra || {};
+      if (actionId === 'snooze_15') {
+        const activePrefs = notifPrefsRef.current;
+        const mins = activePrefs?.snoozeDefaultMinutes || 15;
+        scheduleSnoozeNotification({
+          title: extra.title || event?.notification?.title,
+          body: extra.body || event?.notification?.body,
+          section: extra.section || 'home',
+          minutes: mins,
+          prefs: activePrefs,
+        }).catch(() => {});
+        notify(`تم تأجيل التذكير ${mins} دقيقة`, 'info');
+        return;
+      }
+      if (extra.section) {
+        setActiveSection(extra.section);
+      }
+    })
+      .then((handle) => {
+        listenerHandle = handle;
+      })
+      .catch(() => {});
+
+    return () => {
+      if (listenerHandle && typeof listenerHandle.remove === 'function') {
+        listenerHandle.remove();
+      }
+    };
+  }, []);
 
   const notify = (msg, type = 'info') => {
     setNotification({ msg, type });
-    setTimeout(() => setNotification(null), 4000);
+    setTimeout(() => setNotification(null), 3500);
+  };
+
+  const recordReadingActivity = (surahId, pagesEstimate = 1) => {
+    const today = new Date().toISOString().slice(0, 10);
+    setActivityStats((prev) => {
+      const isNewDay = prev.lastDay !== today;
+      const surahsOpened = prev.surahsOpened.includes(surahId) ? prev.surahsOpened : [...prev.surahsOpened, surahId];
+      const readingDays = prev.readingDays.includes(today) ? prev.readingDays : [...prev.readingDays, today];
+      const next = {
+        ...prev,
+        surahsOpened,
+        readingDays,
+        totalPagesRead: (prev.totalPagesRead || 0) + pagesEstimate,
+        pagesToday: (isNewDay ? 0 : prev.pagesToday || 0) + pagesEstimate,
+        adhkarToday: isNewDay ? 0 : prev.adhkarToday || 0,
+        lastDay: today,
+      };
+      localStorage.setItem('activity_stats', JSON.stringify(next));
+      return next;
+    });
   };
 
   useEffect(() => {
-    fetchReciters();
-    fetchSurahs();
-    fetchPrayerTimes();
-    fetchAdhkar();
+    let completedSteps = 1; // Step 1/5: prefs, theme, language, and saved state already loaded
+    const markStepReady = () => {
+      completedSteps = Math.min(5, completedSteps + 1);
+      const pct = Math.min(100, completedSteps * 20);
+      setInitProgress((prev) => Math.max(prev, pct));
+    };
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      setUser(session?.user || null);
-      if (session?.user) fetchUserData(session.user.id);
-      else { setFavorites([]); setLastRead(null); }
+    const failsafeTimer = setTimeout(() => {
+      setInitProgress(100);
+      setLoading(false);
+      hideSplashScreen();
+    }, 900);
+
+    Promise.allSettled([
+      fetchReciters().finally(markStepReady),
+      fetchSurahs().finally(markStepReady),
+      fetchAdhkar().finally(markStepReady),
+      Promise.allSettled([
+        fetchPrayerTimes(city, prayerMethod, false),
+        verifyAndPruneMetadataIndex().then((valid) => {
+          if (Array.isArray(valid)) setDownloadedEntries(valid);
+        }),
+      ]).finally(markStepReady),
+    ]).finally(() => {
+      clearTimeout(failsafeTimer);
+      setInitProgress(100);
+      setLoading(false);
+      hideSplashScreen();
     });
 
-    // PWA Install Prompt
-    const handleBeforeInstall = (e) => {
-      e.preventDefault();
-      setInstallPrompt(e);
-      if (!localStorage.getItem('pwaInstallDismissed')) setShowInstallBanner(true);
-    };
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-    window.addEventListener('appinstalled', () => setShowInstallBanner(false));
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      const nextUser = session?.user || null;
+      userRef.current = nextUser;
+      setUser(nextUser);
+      if (nextUser) {
+        fetchUserData(nextUser.id).catch(() => {});
+      }
+      trackAppUserPresence({ user: nextUser, city }).catch(() => {});
+    });
 
-    // Audio Progress Sync
+    const cleanupMobile = registerMobileListeners({
+      onBackButton: ({ exitApp }) => {
+        const state = uiStateRef.current;
+        if (state.drawerOpen) setDrawerOpen(false);
+        else if (state.locationPromptOpen) setLocationPromptOpen(false);
+        else if (state.fullPlayerOpen) setFullPlayerOpen(false);
+        else if (state.tafsirModalOpen) {
+          setTafsirModalOpen(false);
+          setSelectedTafsir(null);
+        }
+        else if (state.readingSurah) setReadingSurah(null);
+        else if (state.activeSection !== 'home') setActiveSection('home');
+        else exitApp();
+      },
+      onAppUrlOpen: async (url) => {
+        if (!url || !url.startsWith(OAUTH_REDIRECT_URL)) return;
+        await closeExternalBrowser();
+        try {
+          const parsed = new URL(url);
+          const code = parsed.searchParams.get('code');
+          if (code) {
+            await supabase.auth.exchangeCodeForSession(code);
+            notify('تم تسجيل الدخول بنجاح', 'success');
+            return;
+          }
+          const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+          const access_token = hashParams.get('access_token');
+          const refresh_token = hashParams.get('refresh_token');
+          if (access_token && refresh_token) {
+            await supabase.auth.setSession({ access_token, refresh_token });
+            notify('تم تسجيل الدخول بنجاح', 'success');
+          }
+        } catch {
+          notify('تعذر إتمام تسجيل الدخول', 'error');
+        }
+      },
+    });
+
+    const audio = audioRef.current;
     const updateProgress = () => {
-      if (audioRef.current.duration) {
-        setProgress((audioRef.current.currentTime / audioRef.current.duration) * 100);
+      setAudioCurrentTime(audio.currentTime || 0);
+      setAudioDuration(audio.duration || 0);
+      if (audio.duration) setProgress((audio.currentTime / audio.duration) * 100 || 0);
+    };
+    const handlePlay = () => setIsPlaying(true);
+    const handlePause = () => setIsPlaying(false);
+    const handleAudioError = () => {
+      setIsPlaying(false);
+      notify('تعذر تشغيل التلاوة، تأكد من الاتصال بالإنترنت', 'error');
+    };
+    const handleEndedContinuous = () => {
+      if (repeatSurahRef.current) {
+        audio.currentTime = 0;
+        audio.play().catch(() => {});
+        return;
+      }
+      setIsPlaying(false);
+      setProgress(0);
+      if (continuousPlayRef.current && nextSurahCallbackRef.current) {
+        nextSurahCallbackRef.current();
       }
     };
-    audioRef.current.addEventListener('timeupdate', updateProgress);
-    audioRef.current.addEventListener('ended', () => setIsPlaying(false));
+
+    audio.addEventListener('timeupdate', updateProgress);
+    audio.addEventListener('play', handlePlay);
+    audio.addEventListener('pause', handlePause);
+    audio.addEventListener('ended', handleEndedContinuous);
+    audio.addEventListener('error', handleAudioError);
+
+    verifyAndPruneMetadataIndex().then((valid) => {
+      if (Array.isArray(valid)) setDownloadedEntries(valid);
+    }).catch(() => {});
+
+    window.__onQuranNativeAudioEvent = (ev) => {
+      if (!ev || !ev.type) return;
+      if (ev.type === 'progress') {
+        setAudioCurrentTime(ev.currentTime || 0);
+        setAudioDuration(ev.duration || 0);
+        if (ev.duration > 0) setProgress((ev.currentTime / ev.duration) * 100 || 0);
+      } else if (ev.type === 'play') {
+        setIsPlaying(true);
+      } else if (ev.type === 'pause') {
+        setIsPlaying(false);
+      } else if (ev.type === 'stop') {
+        setIsPlaying(false);
+        setProgress(0);
+        setFullPlayerOpen(false);
+        setCurrentSurah(null);
+      } else if (ev.type === 'prev') {
+        if (prevSurahCallbackRef.current) prevSurahCallbackRef.current();
+      } else if (ev.type === 'next') {
+        if (nextSurahCallbackRef.current) nextSurahCallbackRef.current();
+      } else if (ev.type === 'ended') {
+        if (repeatSurahRef.current) return;
+        setIsPlaying(false);
+        setProgress(0);
+        if (continuousPlayRef.current && nextSurahCallbackRef.current) {
+          nextSurahCallbackRef.current();
+        }
+      } else if (ev.type === 'loop') {
+        const nextLoop = Boolean(ev.currentTime >= 0.5);
+        setRepeatSurah(nextLoop);
+        repeatSurahRef.current = nextLoop;
+      } else if (ev.type === 'error') {
+        setIsPlaying(false);
+        notify('تعذر تشغيل التلاوة، تأكد من الاتصال بالإنترنت', 'error');
+      }
+    };
+
+    const syncDownloadsNow = async () => {
+      try {
+        if (window.QuranNativeDownloader?.getStatusSnapshot) {
+          const raw = window.QuranNativeDownloader.getStatusSnapshot();
+          const snap = raw ? JSON.parse(raw) : null;
+          if (snap && typeof snap === 'object') {
+            setBatchState((prev) => {
+              if (!snap.active && !snap.paused && prev.active && prev.total > 0) {
+                return {
+                  ...prev,
+                  active: false,
+                  paused: false,
+                  completed: snap.completed ?? prev.completed,
+                  total: snap.total ?? prev.total,
+                  failedCount: snap.failedCount ?? prev.failedCount,
+                  percent: snap.overallPercent ?? 100,
+                  filePercent: 100,
+                };
+              }
+              if (snap.active) {
+                return {
+                  ...prev,
+                  active: true,
+                  paused: false,
+                  currentSurahName: snap.surahName || prev.currentSurahName,
+                  completed: snap.completed ?? prev.completed,
+                  total: snap.total ?? prev.total,
+                  failedCount: snap.failedCount ?? prev.failedCount,
+                  percent: snap.overallPercent ?? prev.percent,
+                  filePercent: snap.filePercent ?? prev.filePercent,
+                };
+              }
+              return prev;
+            });
+          }
+        }
+      } catch {
+        // ignore snapshot parse issues
+      }
+
+      try {
+        const valid = await verifyAndPruneMetadataIndex();
+        if (Array.isArray(valid)) setDownloadedEntries(valid);
+      } catch {
+        // ignore
+      }
+
+      const activeRec = selectedReciterRef.current;
+      if (activeRec) {
+        if (isNativePlatform()) {
+          try {
+            const ids = await listDownloadedSurahsForReciter(activeRec);
+            setDownloadedSurahIds(ids);
+            try {
+              localStorage.setItem(`downloaded_ids_${activeRec.id}`, JSON.stringify(ids));
+            } catch { /* ignore */ }
+          } catch {
+            // ignore
+          }
+        } else {
+          try {
+            const localIds = JSON.parse(localStorage.getItem(`downloaded_ids_${activeRec.id}`) || '[]');
+            setDownloadedSurahIds(localIds);
+          } catch { /* ignore */ }
+        }
+      }
+    };
+    syncDownloadsRef.current = syncDownloadsNow;
+
+    window.__onQuranDownloadEvent = (ev) => {
+      if (!ev || !ev.type) return;
+      if (ev.type === 'progress') {
+        setBatchState((prev) => ({
+          ...prev,
+          active: true,
+          paused: false,
+          currentSurahName: ev.surahName || prev.currentSurahName,
+          completed: ev.completed ?? prev.completed,
+          total: ev.total ?? prev.total,
+          failedCount: ev.failedCount ?? prev.failedCount,
+          percent: ev.overallPercent ?? prev.percent,
+          filePercent: ev.filePercent ?? prev.filePercent,
+        }));
+      } else if (ev.type === 'file_done') {
+        const sId = Number(ev.surahId);
+        const rId = Number(ev.reciterId);
+        const entry = {
+          key: makeAudioEntryKey(rId, sId),
+          surahId: sId,
+          surahName: ev.surahName,
+          reciterId: rId,
+          reciterName: ev.reciterName,
+          relativePath: ev.relativePath || '',
+          directory: ev.directory || 'data',
+          sizeBytes: Number(ev.sizeBytes || 0),
+          durationSec: 0,
+          downloadedAt: new Date().toISOString(),
+          status: 'completed',
+          sourceUrl: ev.sourceUrl || '',
+        };
+        const updated = upsertMetadataEntry(loadAudioMetadataIndex(), entry);
+        setDownloadedEntries(updated);
+        try {
+          const savedIds = JSON.parse(localStorage.getItem(`downloaded_ids_${rId}`) || '[]');
+          const nextSaved = savedIds.includes(sId) ? savedIds : [...savedIds, sId];
+          localStorage.setItem(`downloaded_ids_${rId}`, JSON.stringify(nextSaved));
+        } catch { /* ignore */ }
+        if (Number(selectedReciterRef.current?.id) === rId) {
+          setDownloadedSurahIds((prev) => (prev.includes(sId) ? prev : [...prev, sId]));
+        }
+        setBatchState((prev) => ({
+          ...prev,
+          completed: ev.completed ?? prev.completed,
+          total: ev.total ?? prev.total,
+          failedCount: ev.failedCount ?? prev.failedCount,
+          percent: ev.total > 0 ? Math.round(((ev.completed || 0) * 100) / ev.total) : prev.percent,
+          filePercent: 100,
+        }));
+        if (Number(ev.total) === 1 && ev.surahName) {
+          notify(`تم تحميل سورة ${ev.surahName} للاستماع بدون إنترنت ✓`, 'success');
+        }
+      } else if (ev.type === 'paused') {
+        setBatchState((prev) => ({
+          ...prev,
+          active: false,
+          paused: true,
+          completed: ev.completed ?? prev.completed,
+          total: ev.total ?? prev.total,
+        }));
+        syncDownloadsNow();
+        notify('تم إيقاف التحميل مؤقتاً — تم حفظ السور المكتملة', 'info');
+      } else if (ev.type === 'cancelled') {
+        setBatchState({
+          active: false,
+          paused: false,
+          currentSurahName: '',
+          completed: 0,
+          total: 0,
+          failedCount: 0,
+          percent: 0,
+          filePercent: 0,
+        });
+        syncDownloadsNow();
+        notify('تم إلغاء التحميل وتنظيف الملفات المؤقتة', 'info');
+      } else if (ev.type === 'batch_done') {
+        setBatchState((prev) => ({ ...prev, active: false, paused: false, percent: 100, filePercent: 100 }));
+        syncDownloadsNow();
+        if ((ev.failedCount || 0) === 0) {
+          notify('تم تحميل التلاوات للاستماع بدون إنترنت بنجاح!', 'success');
+          confetti({ particleCount: 110, spread: 70, origin: { y: 0.6 }, colors: ['#047857', '#10b981', '#ffffff', '#c89b3c'] });
+        } else {
+          notify(`اكتمل التحميل مع تعذر ${ev.failedCount} سورة`, 'info');
+        }
+      }
+    };
+
+    const runRemoteCheck = () => {
+      checkRemoteUpdatesAndBroadcasts({ user: userRef.current })
+        .then(({ updateInfo: upd, announcement }) => {
+          setUpdateInfo(upd || null);
+          setRemoteAnnouncement(announcement || null);
+        })
+        .catch(() => {});
+    };
+    runRemoteCheck();
+    trackAppUserPresence({ user: userRef.current, city }).catch(() => {});
+
+    const handleResumeSync = () => {
+      runRemoteCheck();
+      syncDownloadsNow();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        handleResumeSync();
+      }
+    };
+
+    window.addEventListener('quran-remote-refresh', runRemoteCheck);
+    window.addEventListener('focus', handleResumeSync);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    let appStateHandle = null;
+    if (isNativePlatform()) {
+      CapApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) handleResumeSync();
+      }).then((h) => { appStateHandle = h; }).catch(() => {});
+    }
+
+    const ayahAudio = ayahAudioRef.current;
+    const handleAyahEnded = () => {
+      if (repeatAyahRef.current) {
+        ayahAudio.currentTime = 0;
+        ayahAudio.play().catch(() => {});
+      } else {
+        setPlayingAyahKey('');
+      }
+    };
+    const handleAyahPause = () => {
+      if (!repeatAyahRef.current) setPlayingAyahKey('');
+    };
+    ayahAudio.addEventListener('ended', handleAyahEnded);
+    ayahAudio.addEventListener('pause', handleAyahPause);
 
     return () => {
+      clearTimeout(failsafeTimer);
+      delete window.__onQuranNativeAudioEvent;
+      delete window.__onQuranDownloadEvent;
+      window.removeEventListener('quran-remote-refresh', runRemoteCheck);
+      window.removeEventListener('focus', handleResumeSync);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (appStateHandle && typeof appStateHandle.remove === 'function') appStateHandle.remove();
       subscription.unsubscribe();
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-      audioRef.current.removeEventListener('timeupdate', updateProgress);
+      cleanupMobile();
+      audio.removeEventListener('timeupdate', updateProgress);
+      audio.removeEventListener('play', handlePlay);
+      audio.removeEventListener('pause', handlePause);
+      audio.removeEventListener('ended', handleEndedContinuous);
+      audio.removeEventListener('error', handleAudioError);
+      ayahAudio.removeEventListener('ended', handleAyahEnded);
+      ayahAudio.removeEventListener('pause', handleAyahPause);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fetchUserData = async (userId) => {
     const { data } = await supabase.from('user_data').select('*').eq('user_id', userId).single();
     if (data) {
-      setFavorites(data.favorites || []);
-      setLastRead(data.last_read || null);
-      if (data.last_read) localStorage.setItem('lastRead', JSON.stringify(data.last_read));
+      if (data.favorites) {
+        setFavorites(data.favorites);
+        localStorage.setItem('local_favorites', JSON.stringify(data.favorites));
+      }
+      if (data.last_read) {
+        setLastRead(data.last_read);
+        localStorage.setItem('lastRead', JSON.stringify(data.last_read));
+      }
     }
   };
 
   const fetchReciters = async () => {
-    try {
-      const { data } = await axios.get(`${API_BASE}/reciters?language=ar`);
-      setReciters(data.reciters);
-      setSelectedReciter(data.reciters.find(r => r.name.includes('العفاسي')) || data.reciters[0]);
-    } catch (e) { console.error(e); } finally { setLoading(false); }
+    // 1. Load offline/cached reciters IMMEDIATELY so first launch without internet enters instantly
+    let initialList = JSON.parse(localStorage.getItem('cached_reciters') || 'null');
+    if (!initialList?.length) {
+      try {
+        const res = await fetch('./data/reciters.json');
+        const bundled = await res.json();
+        initialList = bundled.reciters || [];
+      } catch { /* ignore */ }
+    }
+    if (initialList?.length) {
+      setReciters(initialList);
+      setSelectedReciter((prev) => prev || initialList.find((r) => r.name.includes('العفاسي')) || initialList[0]);
+    }
+    setLoading(false);
+    hideSplashScreen();
+
+    // 2. Non-blocking background refresh when online
+    if (navigator.onLine === false) return;
+    axios.get(`${API_BASE}/reciters?language=ar`, { timeout: 4500 })
+      .then(({ data }) => {
+        if (data?.reciters?.length) {
+          setReciters(data.reciters);
+          localStorage.setItem('cached_reciters', JSON.stringify(data.reciters));
+          setSelectedReciter((prev) => prev || data.reciters.find((r) => r.name.includes('العفاسي')) || data.reciters[0]);
+        }
+      })
+      .catch(() => {
+        // Offline / unreachable: local bundled list already loaded cleanly
+      });
   };
 
   const fetchSurahs = async () => {
-    try {
-      const { data } = await axios.get(`${API_BASE}/suwar?language=ar`);
-      setSurahs(data.suwar);
-    } catch (e) { console.error(e); }
-  };
-
-  const fetchPrayerTimes = async (customCity = city) => {
-    try {
-      const { data } = await axios.get(`${PRAYER_API}?city=${customCity}&country=Morocco&method=3`);
-      setPrayerTimes(data.data.timings);
-      setupHijriInfo(data.data.date?.hijri);
-      setCity(customCity);
-      localStorage.setItem('city', customCity);
-      if (customCity !== "الموقع الحالي") notify(`تم تحديث المواقيت لمدينة ${customCity}`, 'success');
-    } catch (e) { notify('لم يتم العثور على المدينة', 'error'); }
-  };
-
-  const detectLocation = () => {
-    if (!navigator.geolocation) return notify('متصفحك لا يدعم تحديد الموقع', 'error');
-
-    notify('جاري تحديد موقعك...', 'info');
-    navigator.geolocation.getCurrentPosition(async (pos) => {
-      const { latitude, longitude } = pos.coords;
+    // 1. Load offline/cached surahs IMMEDIATELY
+    let initialList = JSON.parse(localStorage.getItem('cached_surahs') || 'null');
+    if (!initialList?.length) {
       try {
-        const [prayerRes, geoRes] = await Promise.all([
-          axios.get(`https://api.aladhan.com/v1/timings?latitude=${latitude}&longitude=${longitude}&method=3`),
-          axios.get(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=ar`)
-        ]);
+        const res = await fetch('./data/suwar.json');
+        const bundled = await res.json();
+        initialList = bundled.suwar || [];
+      } catch { /* ignore */ }
+    }
+    if (initialList?.length) {
+      setSurahs(enrichSurahs(initialList));
+    }
 
-        const timings = prayerRes.data.data.timings;
-        setPrayerTimes(timings);
-        
-        // Setup hijri date
-        const hijri = prayerRes.data.data.date.hijri;
-        setupHijriInfo(hijri);
-
-        const detectedCity = geoRes.data.city || geoRes.data.locality || "الموقع الحالي";
-        setCity(detectedCity);
-        localStorage.setItem('city', detectedCity);
-        notify(`تم تحديد موقعك: ${detectedCity}`, 'success');
-      } catch (e) { notify('فشل جلب أوقات الصلاة لموقعك', 'error'); }
-    }, () => notify('يرجى السماح بالوصول للموقع', 'error'));
+    // 2. Non-blocking background refresh when online
+    if (navigator.onLine === false) return;
+    axios.get(`${API_BASE}/suwar?language=ar`, { timeout: 4500 })
+      .then(({ data }) => {
+        if (data?.suwar?.length) {
+          const enriched = enrichSurahs(data.suwar);
+          setSurahs(enriched);
+          localStorage.setItem('cached_surahs', JSON.stringify(enriched));
+        }
+      })
+      .catch(() => {
+        // Offline / unreachable: bundled 114 surahs already loaded
+      });
   };
 
   const setupHijriInfo = (hijri) => {
     if (!hijri) return;
     const arabicNumerals = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
     const englishNumerals = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
-    const convertArabicNumeralsToEnglish = (str) => str.replace(/[٠-٩]/g, (d) => englishNumerals[arabicNumerals.indexOf(d)]);
-    
-    let hDay = parseInt(convertArabicNumeralsToEnglish(String(hijri.day)), 10);
-    const hMonth = hijri.month.ar;
-    const hYear = convertArabicNumeralsToEnglish(String(hijri.year));
-    
+    const toEn = (str) => String(str).replace(/[٠-٩]/g, (d) => englishNumerals[arabicNumerals.indexOf(d)]);
+    const hDay = parseInt(toEn(hijri.day), 10) || 1;
+    const hMonth = hijri.month?.ar || '';
+    const hYear = toEn(hijri.year);
     setHijriDay(hDay);
     localStorage.setItem('hijri_day', String(hDay));
     setHijriDateStr(`${hDay} ${hMonth} ${hYear} هـ`);
   };
 
-  const calculateKhatmaPlan = () => {
-    const { khatmas, days, sessions } = khatmaInputs;
+  const fetchPrayerTimes = async (customCity = city, method = prayerMethod, showToast = true) => {
+    const cached = JSON.parse(localStorage.getItem('cached_prayers') || 'null');
+    if (cached?.timings && !prayerTimes) {
+      setPrayerTimes(cached.timings);
+      setupHijriInfo(cached.hijri);
+    }
+    if (navigator.onLine === false) {
+      if (showToast && !cached?.timings) notify('لم يتم العثور على المدينة أو لا يوجد اتصال', 'error');
+      return;
+    }
+    try {
+      const { data } = await axios.get(
+        `${PRAYER_API}?city=${encodeURIComponent(customCity)}&country=Morocco&method=${method}`,
+        { timeout: 6000 }
+      );
+      setPrayerTimes(data.data.timings);
+      localStorage.setItem('cached_prayers', JSON.stringify({ timings: data.data.timings, hijri: data.data.date?.hijri }));
+      setupHijriInfo(data.data.date?.hijri);
+      setCity(customCity);
+      localStorage.setItem('city', customCity);
+      if (showToast && customCity !== 'الموقع الحالي') {
+        notify(`تم تحديث مواقيت الصلاة لمدينة ${customCity}`, 'success');
+      }
+    } catch {
+      if (!cached?.timings && showToast) {
+        notify('لم يتم العثور على المدينة أو لا يوجد اتصال', 'error');
+      }
+    }
+  };
+
+  const detectLocation = async () => {
+    notify('جاري تحديد موقعك...', 'info');
+    try {
+      const { latitude, longitude } = await getDeviceCoordinates();
+      const [prayerRes, geoRes] = await Promise.all([
+        axios.get(`https://api.aladhan.com/v1/timings?latitude=${latitude}&longitude=${longitude}&method=${prayerMethod}`),
+        axios.get(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=ar`)
+      ]);
+      const timings = prayerRes.data.data.timings;
+      setPrayerTimes(timings);
+      const hijri = prayerRes.data.data.date.hijri;
+      setupHijriInfo(hijri);
+      localStorage.setItem('cached_prayers', JSON.stringify({ timings, hijri }));
+
+      const detectedCity = geoRes.data.city || geoRes.data.locality || 'الموقع الحالي';
+      setCity(detectedCity);
+      localStorage.setItem('city', detectedCity);
+      notify(`تم تحديد موقعك: ${detectedCity}`, 'success');
+    } catch (e) {
+      if (e?.message?.includes('denied')) notify('يرجى السماح بصلاحية الموقع من إعدادات الهاتف', 'error');
+      else notify('فشل تحديد الموقع أو جلب أوقات الصلاة', 'error');
+    }
+  };
+
+  useEffect(() => {
+    const updatePrayerCountdown = () => {
+      if (!prayerTimes) return;
+      const now = new Date();
+      const toEn = (str) => {
+        const arabic = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+        return String(str).replace(/[٠-٩]/g, (d) => String(arabic.indexOf(d)));
+      };
+
+      const prayers = [
+        { name: 'الفجر', key: 'Fajr' },
+        { name: 'الظهر', key: 'Dhuhr' },
+        { name: 'العصر', key: 'Asr' },
+        { name: 'المغرب', key: 'Maghrib' },
+        { name: 'العشاء', key: 'Isha' }
+      ];
+
+      let nextPrayer = null;
+      let minDiff = Infinity;
+      let lastPassed = prayers[4].key;
+
+      prayers.forEach((p) => {
+        const timeStr = toEn(prayerTimes[p.key]).split(' ')[0];
+        const [h, m] = timeStr.split(':');
+        const pDate = new Date();
+        pDate.setHours(parseInt(h, 10), parseInt(m, 10), 0, 0);
+        const diff = pDate - now;
+        if (diff >= 0) {
+          if (diff < minDiff) {
+            minDiff = diff;
+            nextPrayer = { key: p.key, name: p.name, time: timeStr, diff };
+          }
+        } else {
+          lastPassed = p.key;
+        }
+      });
+
+      if (!nextPrayer) {
+        const timeStr = toEn(prayerTimes.Fajr).split(' ')[0];
+        const [h, m] = timeStr.split(':');
+        const tomorrowFajr = new Date();
+        tomorrowFajr.setDate(tomorrowFajr.getDate() + 1);
+        tomorrowFajr.setHours(parseInt(h, 10), parseInt(m, 10), 0, 0);
+        nextPrayer = { key: 'Fajr', name: 'الفجر', time: timeStr, diff: tomorrowFajr - now };
+      }
+
+      setCurrentPrayerKey(lastPassed);
+      const hrs = Math.floor(nextPrayer.diff / 3600000).toString().padStart(2, '0');
+      const mins = Math.floor((nextPrayer.diff % 3600000) / 60000).toString().padStart(2, '0');
+      const secs = Math.floor((nextPrayer.diff % 60000) / 1000).toString().padStart(2, '0');
+      setNextPrayerInfo({
+        key: nextPrayer.key,
+        name: nextPrayer.name,
+        time: nextPrayer.time,
+        countdown: `${hrs}:${mins}:${secs}`,
+      });
+    };
+
+    updatePrayerCountdown();
+    const timer = setInterval(updatePrayerCountdown, 60000);
+    return () => clearInterval(timer);
+  }, [prayerTimes]);
+
+  const fetchAdhkar = async () => {
+    let data = JSON.parse(localStorage.getItem('cached_adhkar') || 'null');
+    if (!data) {
+      try {
+        const res = await fetch('./data/adhkar.json');
+        data = await res.json();
+      } catch { /* ignore */ }
+    }
+    if (data) setAdhkar({ ...AUTHENTIC_ADHKAR_PRESETS, ...data });
+
+    if (navigator.onLine === false) return;
+    axios.get(ADHKAR_URL, { timeout: 4500 })
+      .then((res) => {
+        if (res?.data) {
+          setAdhkar({ ...AUTHENTIC_ADHKAR_PRESETS, ...res.data });
+          localStorage.setItem('cached_adhkar', JSON.stringify(res.data));
+        }
+      })
+      .catch(() => {
+        // Offline: bundled adhkar already loaded cleanly
+      });
+  };
+
+  const fetchTafsir = async (surahId, ayahId, isIndependent = false) => {
+    const cacheKey = `cached_tafsir_${surahId}_${ayahId}`;
+    const cachedTafsir = (() => {
+      try {
+        return JSON.parse(localStorage.getItem(cacheKey) || 'null');
+      } catch {
+        return null;
+      }
+    })();
+
+    if (!isIndependent) {
+      setTafsirModalError('');
+      setTafsirModalOpen(true);
+      if (cachedTafsir) {
+        setSelectedTafsir(cachedTafsir);
+        return;
+      }
+      setSelectedTafsir(null);
+    }
+
+    setTafsirLoading(true);
+    try {
+      const { data } = await axios.get(`${TAFSIR_API}/${surahId}/${ayahId}`, { timeout: 6000 });
+      const result = data?.result || null;
+      if (result) {
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify(result));
+        } catch { /* ignore */ }
+      }
+      if (isIndependent) setIndependentTafsir(result);
+      else setSelectedTafsir(result);
+    } catch {
+      if (cachedTafsir) {
+        if (isIndependent) setIndependentTafsir(cachedTafsir);
+        else setSelectedTafsir(cachedTafsir);
+      } else if (isIndependent) {
+        notify('يتطلب جلب التفسير اتصالاً بالإنترنت', 'error');
+      } else {
+        setTafsirModalError('تعذّر جلب التفسير حالياً — تأكد من الاتصال بالإنترنت وحاول مرة أخرى.');
+      }
+    } finally {
+      setTafsirLoading(false);
+    }
+  };
+
+  const login = async () => {
+    notify('جاري توجيهك لتسجيل الدخول...', 'info');
+    if (isNativePlatform()) {
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: OAUTH_REDIRECT_URL, skipBrowserRedirect: true },
+      });
+      if (error || !data?.url) {
+        notify('تعذر فتح صفحة تسجيل الدخول', 'error');
+        return;
+      }
+      await openExternalUrl(data.url);
+    } else {
+      supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } });
+    }
+  };
+
+  const logout = () => {
+    supabase.auth.signOut();
+    notify('تم تسجيل الخروج بنجاح', 'success');
+  };
+
+  const toggleFavorite = async (surahId) => {
+    const newFavs = favorites.includes(surahId) ? favorites.filter((id) => id !== surahId) : [...favorites, surahId];
+    setFavorites(newFavs);
+    localStorage.setItem('local_favorites', JSON.stringify(newFavs));
+    notify(favorites.includes(surahId) ? 'تمت الإزالة من المفضلة' : 'تمت الإضافة إلى المفضلة', 'success');
+    if (user) {
+      await supabase.from('user_data').upsert({ user_id: user.id, favorites: newFavs }, { onConflict: 'user_id' });
+    }
+  };
+
+  const toggleFavoriteAyah = (surah, ayah) => {
+    if (!surah || !ayah) return;
+    const ayahNum = ayah.numberInSurah || ayah.ayahNumber;
+    const exists = favoriteAyahs.some((a) => a.surahId === surah.id && a.ayahNumber === ayahNum);
+    const next = exists
+      ? favoriteAyahs.filter((a) => !(a.surahId === surah.id && a.ayahNumber === ayahNum))
+      : [{ surahId: surah.id, surahName: surah.name, ayahNumber: ayahNum, text: ayah.text }, ...favoriteAyahs];
+    setFavoriteAyahs(next);
+    localStorage.setItem('favorite_ayahs', JSON.stringify(next));
+    notify(exists ? 'تمت إزالة الآية من المفضلة' : 'تم حفظ الآية في المفضلة', 'success');
+  };
+
+  const removeFavoriteAyah = (surahId, ayahNumber) => {
+    const next = favoriteAyahs.filter((a) => !(a.surahId === surahId && a.ayahNumber === ayahNumber));
+    setFavoriteAyahs(next);
+    localStorage.setItem('favorite_ayahs', JSON.stringify(next));
+    notify('تمت إزالة الآية من المفضلة', 'success');
+  };
+
+  const saveBookmark = async (ayah) => {
+    if (!readingSurah || !ayah) return;
+    const data = {
+      surahId: readingSurah.id,
+      surahName: readingSurah.name,
+      ayahNumber: ayah.numberInSurah,
+      date: new Date().toLocaleDateString('ar-EG'),
+    };
+    setLastRead(data);
+    localStorage.setItem('lastRead', JSON.stringify(data));
+    localStorage.setItem('lastReadBook', JSON.stringify(data));
+    setActiveAyah(ayah);
+
+    setBookmarks((prev) => {
+      const filtered = prev.filter((b) => !(b.surahId === data.surahId && b.ayahNumber === data.ayahNumber));
+      const next = [data, ...filtered].slice(0, 30);
+      localStorage.setItem('reading_bookmarks', JSON.stringify(next));
+      return next;
+    });
+
+    if (user) {
+      await supabase.from('user_data').upsert({ user_id: user.id, last_read: data }, { onConflict: 'user_id' });
+    }
+  };
+
+  const scrollToAyah = (ayahNumber) => {
+    if (!ayahNumber) return;
+    let attempts = 0;
+    const tryScroll = () => {
+      const el = document.querySelector(`[data-ayah-num="${ayahNumber}"]`);
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setFlashAyahNum(Number(ayahNumber));
+        setTimeout(() => {
+          setFlashAyahNum((curr) => (curr === Number(ayahNumber) ? null : curr));
+        }, 1800);
+      } else if (attempts < 16) {
+        attempts += 1;
+        setTimeout(tryScroll, 80);
+      }
+    };
+    setTimeout(tryScroll, 60);
+  };
+
+  const togglePinReadingMark = (surah, ayah) => {
+    if (!surah || !ayah) return;
+    const ayahNum = Number(ayah.numberInSurah);
+    setPinnedMarks((prev) => {
+      const isSame = Number(prev[surah.id]) === ayahNum;
+      const next = { ...prev };
+      if (isSame) {
+        delete next[surah.id];
+        notify('تمت إزالة علامة موضع القراءة', 'info');
+      } else {
+        next[surah.id] = ayahNum;
+        notify(`تم حفظ علامة الوقوف عند الآية ${ayahNum} 🔖`, 'success');
+      }
+      try {
+        localStorage.setItem('reading_pinned_marks', JSON.stringify(next));
+      } catch { /* ignore */ }
+      return next;
+    });
+    saveBookmark(ayah);
+  };
+
+  const openReadingMode = async (surah, focusAyahNumber = null) => {
+    if (!surah) return;
+    setReadingSurah(surah);
+    setReadingLoading(true);
+    setSelectedTafsir(null);
+    setTafsirModalOpen(false);
+    setActiveAyah(null);
+    setSurahTranslation(null);
+    recordReadingActivity(surah.id, 1);
+
+    const cacheKey = `cached_surah_${surah.id}`;
+    const applySurahData = (formatted) => {
+      setReadingSurah((prev) =>
+        prev ? { ...prev, revelationType: formatted.revelationType, numberOfAyahs: formatted.numberOfAyahs } : prev
+      );
+      setSurahText(formatted);
+      if (focusAyahNumber) {
+        const target = formatted.ayahs.find((a) => a.numberInSurah === Number(focusAyahNumber));
+        if (target) {
+          setActiveAyah(target);
+          scrollToAyah(target.numberInSurah);
+        }
+      }
+    };
+
+    const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+    if (cached) {
+      applySurahData(cached);
+      setReadingLoading(false);
+      return;
+    }
+
+    try {
+      // Check bundled 6,236-verse offline Quran FIRST so reading opens instantaneously even on Day 1 without internet
+      if (!offlineQuranRef.current) {
+        const res = await fetch('./data/quran.json');
+        const json = await res.json();
+        offlineQuranRef.current = json?.data?.surahs || [];
+      }
+      const localSurah = offlineQuranRef.current.find((s) => s.number === surah.id);
+      if (localSurah) {
+        const formatted = {
+          revelationType: localSurah.revelationType,
+          numberOfAyahs: localSurah.ayahs.length,
+          ayahs: localSurah.ayahs.map((v) => ({ number: v.number, numberInSurah: v.numberInSurah, text: v.text })),
+        };
+        applySurahData(formatted);
+        try { localStorage.setItem(cacheKey, JSON.stringify(formatted)); } catch { /* ignore */ }
+      } else {
+        if (navigator.onLine === false) throw new Error('offline');
+        const { data } = await axios.get(`https://api.alquran.cloud/v1/surah/${surah.id}/quran-simple-enhanced`, { timeout: 6000 });
+        const formatted = {
+          revelationType: data.data.revelationType,
+          numberOfAyahs: data.data.numberOfAyahs,
+          ayahs: data.data.ayahs.map((v) => ({ number: v.number, numberInSurah: v.numberInSurah, text: v.text })),
+        };
+        applySurahData(formatted);
+        try { localStorage.setItem(cacheKey, JSON.stringify(formatted)); } catch { /* ignore */ }
+      }
+    } catch {
+      notify('خطأ في تحميل نص السورة', 'error');
+    } finally {
+      setReadingLoading(false);
+    }
+  };
+
+  const toggleSurahTranslation = async () => {
+    const next = !showTranslation;
+    setShowTranslation(next);
+    if (next && readingSurah && !surahTranslation) {
+      try {
+        const { data } = await axios.get(`https://api.alquran.cloud/v1/surah/${readingSurah.id}/fr.hamidullah`, { timeout: 6000 });
+        const map = {};
+        for (const a of data.data.ayahs || []) {
+          map[a.numberInSurah] = a.text;
+        }
+        setSurahTranslation(map);
+      } catch {
+        notify('تتطلب الترجمة اتصالاً بالإنترنت', 'info');
+      }
+    }
+  };
+
+  const playAyahAudio = (surahId, ayahNumber, forcePlay = false) => {
+    const key = `${surahId}:${ayahNumber}`;
+    if (!forcePlay && playingAyahKey === key && !ayahAudioRef.current.paused) {
+      ayahAudioRef.current.pause();
+      setPlayingAyahKey('');
+      notify('تم إيقاف تلاوة الآية مؤقتاً', 'info');
+      return;
+    }
+    const s3 = String(surahId).padStart(3, '0');
+    const a3 = String(ayahNumber).padStart(3, '0');
+    const url = `https://everyayah.com/data/Alafasy_128kbps/${s3}${a3}.mp3`;
+    audioRef.current.pause();
+    if (hasNativeAudio()) window.QuranNativeAudio.pause();
+    setIsPlaying(false);
+    setPlayingAyahKey(key);
+    ayahAudioRef.current.src = url;
+    ayahAudioRef.current.loop = repeatAyahRef.current;
+    notify(
+      repeatAyahRef.current
+        ? `تلاوة مع التكرار للحفظ • الآية ${ayahNumber} 🔁`
+        : `جاري تشغيل تلاوة الآية ${ayahNumber}...`,
+      'info'
+    );
+    ayahAudioRef.current.play().catch(() => {
+      setPlayingAyahKey('');
+      notify('يتطلب تشغيل الآية اتصالاً بالإنترنت', 'error');
+    });
+  };
+
+  const toggleRepeatSurah = () => {
+    const next = !repeatSurah;
+    setRepeatSurah(next);
+    repeatSurahRef.current = next;
+    if (hasNativeAudio()) window.QuranNativeAudio.setLoop(next);
+    else audioRef.current.loop = next;
+    notify(next ? 'تم تفعيل تكرار السورة تلقائياً 🔁' : 'تم إيقاف تكرار السورة', 'info');
+  };
+
+  const copyTextSafely = async (text) => {
+    if (!text) return false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // Fallback below
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return Boolean(ok);
+    } catch {
+      return false;
+    }
+  };
+
+  const shareVerseAsImage = (surahName, ayahNum, ayahText) => {
+    notify('جاري تجهيز بطاقة الآية للمشاركة...', 'info');
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1080;
+      canvas.height = 1080;
+      const ctx = canvas.getContext('2d');
+      const grad = ctx.createLinearGradient(0, 0, 1080, 1080);
+      grad.addColorStop(0, '#047857');
+      grad.addColorStop(1, '#064e3b');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 1080, 1080);
+
+      ctx.strokeStyle = 'rgba(200, 155, 60, 0.7)';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(48, 48, 984, 984);
+
+      ctx.fillStyle = '#fef3c7';
+      ctx.font = 'bold 38px Cairo, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`سورة ${surahName} • آية ${ayahNum}`, 540, 140);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 50px "Amiri Quran", serif';
+      const words = ayahText.split(' ');
+      const lines = [];
+      let currentLine = '';
+      for (const word of words) {
+        const test = currentLine ? `${currentLine} ${word}` : word;
+        if (ctx.measureText(test).width > 860) {
+          lines.push(currentLine);
+          currentLine = word;
+        } else {
+          currentLine = test;
+        }
+      }
+      if (currentLine) lines.push(currentLine);
+
+      const startY = Math.max(280, 540 - (lines.length * 42));
+      lines.forEach((line, i) => ctx.fillText(line, 540, startY + i * 86));
+
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      ctx.font = 'bold 28px Cairo, sans-serif';
+      ctx.fillText('تطبيق القرآن الكريم — Hamza Amirni', 540, 960);
+
+      const dataUrl = canvas.toDataURL('image/png');
+      shareCanvasDataUrl({
+        dataUrl,
+        fileName: `ayah_${surahName}_${ayahNum}.png`,
+        title: `سورة ${surahName} • آية ${ayahNum}`,
+        text: `${ayahText} (${surahName}: ${ayahNum})`,
+      });
+    } catch {
+      shareTextContent({ title: `سورة ${surahName}`, text: ayahText });
+    }
+  };
+
+  const getAudioUrl = (surah, reciter) => {
+    if (!reciter || !reciter.moshaf) return null;
+    const moshaf = reciter.moshaf.find((m) => m.surah_list.split(',').map(Number).includes(surah.id)) || reciter.moshaf[0];
+    return `${moshaf.server}${surah.id.toString().padStart(3, '0')}.mp3`;
+  };
+
+  useEffect(() => {
+    let active = true;
+    if (!selectedReciter) return;
+    if (isNativePlatform()) {
+      listDownloadedSurahsForReciter(selectedReciter).then((ids) => {
+        if (active) setDownloadedSurahIds(ids);
+      });
+    } else {
+      setDownloadedSurahIds(JSON.parse(localStorage.getItem(`downloaded_ids_${selectedReciter.id}`) || '[]'));
+    }
+    return () => { active = false; };
+  }, [selectedReciter]);
+
+  useEffect(() => {
+    if (!batchState.active || !isNativePlatform()) return undefined;
+    const pollId = setInterval(() => {
+      if (syncDownloadsRef.current) syncDownloadsRef.current();
+    }, 1200);
+    return () => clearInterval(pollId);
+  }, [batchState.active]);
+
+  const handleChangePreference = (pref) => {
+    setPlaybackPreference(pref);
+    localStorage.setItem('playbackPreference', pref);
+  };
+
+  const handleUpdateDownloadSettings = (patch) => {
+    setDownloadSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveDownloadSettings(next);
+      return next;
+    });
+  };
+
+  const enqueueAndRunDownload = async ({ surah, reciter, url, silent = false }) => {
+    if (!surah || !reciter || !url) return;
+    const key = makeAudioEntryKey(reciter.id, surah.id);
+    const alreadySaved = downloadedEntries.some(
+      (e) => Number(e.reciterId) === Number(reciter.id) && Number(e.surahId) === Number(surah.id) && e.status === 'completed'
+    );
+    if (alreadySaved) return;
+
+    setDownloadQueue((prev) => {
+      const exists = prev.find((q) => q.key === key && (q.status === 'downloading' || q.status === 'queued'));
+      if (exists) return prev;
+      const filtered = prev.filter((q) => q.key !== key);
+      return [{ key, surah, reciter, url, status: 'downloading', progress: 25 }, ...filtered];
+    });
+
+    try {
+      const res = await executeManagedDownload({ url, reciter, surah });
+      setDownloadedEntries(res.index);
+      if (selectedReciter?.id === reciter.id) {
+        setDownloadedSurahIds((prev) => (prev.includes(surah.id) ? prev : [...prev, surah.id]));
+      }
+      setDownloadQueue((prev) =>
+        prev.map((q) => (q.key === key ? { ...q, status: 'completed', progress: 100 } : q))
+      );
+      if (!silent) {
+        notify(`تم حفظ سورة ${surah.name} للاستماع بدون إنترنت`, 'success');
+      }
+    } catch {
+      setDownloadQueue((prev) =>
+        prev.map((q) => (q.key === key ? { ...q, status: 'failed', progress: 0 } : q))
+      );
+      if (!silent) {
+        notify(`تعذر تحميل سورة ${surah.name} حالياً`, 'error');
+      }
+    }
+  };
+
+  const hasNativeAudio = () => Boolean(window.QuranNativeAudio && isNativePlatform());
+
+  const playSurah = async (surah, reciter = selectedReciter) => {
+    const onlineUrl = getAudioUrl(surah, reciter);
+    if (!onlineUrl) return;
+    if (currentSurah?.id === surah.id) {
+      if (isPlaying) {
+        if (hasNativeAudio()) window.QuranNativeAudio.pause();
+        else audioRef.current.pause();
+        setIsPlaying(false);
+        return;
+      }
+      if (hasNativeAudio()) {
+        window.QuranNativeAudio.resume();
+        setIsPlaying(true);
+        return;
+      }
+    }
+    const source = await getPlayableAudioSource({ surah, reciter, onlineUrl });
+    if (!source.isOffline && navigator.onLine === false) {
+      notify('هذه السورة غير محملة بعد. اتصل بالإنترنت لتحميلها والاستماع إليها بدون إنترنت.', 'error');
+      return;
+    }
+
+    setPlayingOffline(source.isOffline);
+    setCurrentSurah(surah);
+    setIsPlaying(true);
+
+    if (hasNativeAudio()) {
+      audioRef.current.pause();
+      const targetUri = source.nativeUri || source.src;
+      window.QuranNativeAudio.play(
+        targetUri,
+        surah.name || '',
+        reciter?.name || 'القرآن الكريم',
+        Boolean(source.isOffline),
+        playbackRate,
+        volume,
+        repeatSurah
+      );
+    } else {
+      if (currentSurah?.id !== surah.id || audioRef.current.src !== source.src) {
+        audioRef.current.src = source.src;
+      }
+      audioRef.current.playbackRate = playbackRate;
+      audioRef.current.volume = volume;
+      audioRef.current.loop = repeatSurah;
+      audioRef.current.play().catch(() => {
+        notify('اضغط مرة أخرى لتشغيل التلاوة', 'info');
+      });
+    }
+
+    // Smart Auto-Download on First Listen
+    if (!source.isOffline && reciter) {
+      const allowed = await canAutoDownloadNow(downloadSettings);
+      if (allowed) {
+        enqueueAndRunDownload({ surah, reciter, url: onlineUrl, silent: true });
+      }
+    }
+  };
+
+  useEffect(() => {
+    continuousPlayRef.current = continuousPlay;
+    localStorage.setItem('continuousPlay', String(continuousPlay));
+  }, [continuousPlay]);
+
+  useEffect(() => {
+    nextSurahCallbackRef.current = () => {
+      if (!currentSurah || !surahs.length) return;
+      const next = surahs.find((s) => s.id === currentSurah.id + 1);
+      if (next) playSurah(next);
+    };
+    prevSurahCallbackRef.current = () => {
+      if (!currentSurah || !surahs.length) return;
+      const prev = surahs.find((s) => s.id === currentSurah.id - 1);
+      if (prev) playSurah(prev);
+    };
+  });
+
+  const hasNativeDownloader = () => Boolean(window.QuranNativeDownloader && isNativePlatform());
+
+  const downloadSurah = async (surah) => {
+    const url = getAudioUrl(surah, selectedReciter);
+    if (!url || !selectedReciter) return;
+    if (navigator.onLine === false) {
+      notify('هذه السورة غير محملة بعد. اتصل بالإنترنت لتحميلها والاستماع إليها بدون إنترنت.', 'error');
+      return;
+    }
+    if (hasNativeDownloader()) {
+      const items = [
+        {
+          surahId: surah.id,
+          surahName: surah.name,
+          reciterId: selectedReciter.id,
+          reciterName: selectedReciter.name,
+          url,
+          fileName: getSurahFileName(surah),
+        },
+      ];
+      setBatchState({
+        active: true,
+        paused: false,
+        currentSurahName: surah.name,
+        completed: 0,
+        total: 1,
+        failedCount: 0,
+        percent: 5,
+        filePercent: 5,
+      });
+      window.QuranNativeDownloader.startBatch(JSON.stringify(items));
+      notify(`جاري تحميل سورة ${surah.name} (تظهر النسبة في شريط الإشعارات)...`, 'info');
+      return;
+    }
+    notify(`جاري تحميل سورة ${surah.name} للاستماع بدون إنترنت...`, 'info');
+    await enqueueAndRunDownload({ surah, reciter: selectedReciter, url, silent: false });
+  };
+
+  const startBatchDownload = async () => {
+    if (!selectedReciter || !surahs.length || batchState.active) return;
+    if (navigator.onLine === false) {
+      notify('يرجى الاتصال بالإنترنت لبدء تحميل السور', 'error');
+      return;
+    }
+    const moshaf = selectedReciter.moshaf?.[0];
+    const availableIds = moshaf?.surah_list ? moshaf.surah_list.split(',').map(Number) : surahs.map((s) => s.id);
+    const targetSurahs = surahs.filter((s) => availableIds.includes(s.id));
+
+    if (hasNativeDownloader()) {
+      const items = targetSurahs
+        .map((s) => ({
+          surahId: s.id,
+          surahName: s.name,
+          reciterId: selectedReciter.id,
+          reciterName: selectedReciter.name,
+          url: getAudioUrl(s, selectedReciter),
+          fileName: getSurahFileName(s),
+        }))
+        .filter((x) => Boolean(x.url));
+
+      setBatchState({
+        active: true,
+        paused: false,
+        currentSurahName: items[0]?.surahName || '',
+        completed: 0,
+        total: items.length,
+        failedCount: 0,
+        percent: 1,
+        filePercent: 0,
+      });
+      window.QuranNativeDownloader.startBatch(JSON.stringify(items));
+      return;
+    }
+
+    batchCancelRef.current = false;
+    let completed = 0;
+    let failedCount = 0;
+
+    setBatchState({
+      active: true,
+      paused: false,
+      currentSurahName: targetSurahs[0]?.name || '',
+      completed: 0,
+      total: targetSurahs.length,
+      failedCount: 0,
+      percent: 0,
+      filePercent: 0,
+    });
+
+    for (const surah of targetSurahs) {
+      if (batchCancelRef.current) break;
+      setBatchState((prev) => ({ ...prev, currentSurahName: surah.name }));
+      const url = getAudioUrl(surah, selectedReciter);
+      if (!url) {
+        failedCount += 1;
+        completed += 1;
+        setBatchState((prev) => ({ ...prev, completed, failedCount }));
+        continue;
+      }
+      try {
+        const res = await executeManagedDownload({ url, reciter: selectedReciter, surah });
+        setDownloadedEntries(res.index);
+        setDownloadedSurahIds((prev) => (prev.includes(surah.id) ? prev : [...prev, surah.id]));
+      } catch {
+        failedCount += 1;
+      }
+      completed += 1;
+      setBatchState((prev) => ({
+        ...prev,
+        completed,
+        failedCount,
+        percent: targetSurahs.length > 0 ? Math.round((completed * 100) / targetSurahs.length) : 0,
+      }));
+    }
+
+    const wasCancelled = batchCancelRef.current;
+    setBatchState((prev) => ({ ...prev, active: false, paused: wasCancelled }));
+    if (wasCancelled) notify('تم إيقاف التحميل مؤقتاً وحفظ السور المحملة', 'info');
+    else if (failedCount === 0) {
+      notify(`تم تحميل المصحف كاملاً بصوت ${selectedReciter.name} بنجاح!`, 'success');
+      confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 }, colors: ['#047857', '#10b981', '#ffffff', '#c89b3c'] });
+    } else {
+      notify(`اكتمل التحميل مع تعذر ${failedCount} سورة`, 'info');
+    }
+  };
+
+  const pauseBatchDownload = () => {
+    if (hasNativeDownloader()) {
+      window.QuranNativeDownloader.pause();
+      notify('جاري إيقاف التحميل مؤقتاً وحفظ ما تم تحميله...', 'info');
+    } else {
+      batchCancelRef.current = true;
+      notify('تم طلب الإيقاف المؤقت...', 'info');
+    }
+  };
+
+  const cancelBatchDownload = () => {
+    if (hasNativeDownloader()) {
+      window.QuranNativeDownloader.cancel();
+      setBatchState({
+        active: false,
+        paused: false,
+        currentSurahName: '',
+        completed: 0,
+        total: 0,
+        failedCount: 0,
+        percent: 0,
+        filePercent: 0,
+      });
+      notify('تم إلغاء التحميل فوراً', 'info');
+    } else {
+      batchCancelRef.current = true;
+      setBatchState((prev) => ({ ...prev, active: false, paused: false }));
+      notify('تم إلغاء التحميل', 'info');
+    }
+  };
+
+  const handleDeleteReciterFolder = async (targetReciter = selectedReciter) => {
+    if (!targetReciter) return;
+    if (!window.confirm(`هل تريد حذف جميع السور المحملة للقارئ ${targetReciter.name}؟`)) return;
+    const nextMeta = await removeReciterEntries(targetReciter);
+    setDownloadedEntries(nextMeta);
+    localStorage.removeItem(`downloaded_ids_${targetReciter.id}`);
+    if (selectedReciter?.id === targetReciter.id) setDownloadedSurahIds([]);
+    notify('تم حذف السور المحملة لهذا القارئ', 'success');
+  };
+
+  useEffect(() => {
+    if (!currentSurah) return;
+    updateMediaSession({
+      surahName: currentSurah.name,
+      reciterName: selectedReciter?.name,
+      isPlaying,
+      onPlay: () => audioRef.current.play().catch(() => {}),
+      onPause: () => audioRef.current.pause(),
+      onSeekBackward: () => { audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime - 10); },
+      onSeekForward: () => { audioRef.current.currentTime = Math.min(audioRef.current.duration || 0, audioRef.current.currentTime + 10); },
+      onPreviousTrack: () => {
+        const prev = surahs.find((s) => s.id === (currentSurah?.id || 2) - 1);
+        if (prev) playSurah(prev);
+      },
+      onNextTrack: () => {
+        const next = surahs.find((s) => s.id === (currentSurah?.id || 1) + 1);
+        if (next) playSurah(next);
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSurah, selectedReciter, isPlaying, surahs]);
+
+  const calculateKhatmaPlan = (customInputs = khatmaInputs) => {
+    const { khatmas, days, sessions, reminderTime } = customInputs;
     if (khatmas && days && sessions) {
-      const totalPagesPerDay = Math.ceil((khatmas * 600) / days);
+      const totalPagesPerDay = Math.ceil((khatmas * 604) / days);
       const pagesPerSession = (totalPagesPerDay / sessions).toFixed(1);
-      const plan = { khatmas, days, sessions, totalPagesPerDay, pagesPerSession };
+      const plan = { khatmas, days, sessions, reminderTime, totalPagesPerDay, pagesPerSession };
       setKhatmaPlan(plan);
       localStorage.setItem('khatmaPlan', JSON.stringify(plan));
       notify('تم إعداد خطة الختمة بنجاح', 'success');
@@ -263,14 +1817,9 @@ function App() {
   };
 
   const toggleKhatmaDay = (day) => {
-    let newCompleted;
-    if (completedKhatmaDays.includes(day)) {
-      newCompleted = completedKhatmaDays.filter(d => d !== day);
-    } else {
-      newCompleted = [...completedKhatmaDays, day];
-    }
-    setCompletedKhatmaDays(newCompleted);
-    localStorage.setItem('completedKhatmaDays', JSON.stringify(newCompleted));
+    const next = completedKhatmaDays.includes(day) ? completedKhatmaDays.filter((d) => d !== day) : [...completedKhatmaDays, day];
+    setCompletedKhatmaDays(next);
+    localStorage.setItem('completedKhatmaDays', JSON.stringify(next));
   };
 
   const resetKhatmaPlan = () => {
@@ -282,661 +1831,973 @@ function App() {
     }
   };
 
-  const completeDailyChallenge = () => {
-    setChallengeCompleted(true);
-    confetti({
-      particleCount: 150,
-      spread: 70,
-      origin: { y: 0.6 },
-      colors: ['#047857', '#a47148', '#ffffff', '#ffd700']
+  const handleZikrTap = (key, maxCount) => {
+    setAdhkarCounts((prev) => {
+      const current = prev[key] !== undefined ? prev[key] : maxCount;
+      return { ...prev, [key]: current > 0 ? current - 1 : 0 };
+    });
+    const today = new Date().toISOString().slice(0, 10);
+    setActivityStats((prev) => {
+      const next = { ...prev, adhkarToday: (prev.lastDay === today ? prev.adhkarToday || 0 : 0) + 1, lastDay: today };
+      localStorage.setItem('activity_stats', JSON.stringify(next));
+      return next;
     });
   };
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      const now = new Date();
-      setCurrentTimeStr(now.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-      
-      if (prayerTimes) {
-        const convertArabicNumeralsToEnglish = (str) => {
-          const arabic = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
-          return str.replace(/[٠-٩]/g, (d) => String(arabic.indexOf(d)));
-        };
-
-        const prayers = [
-          { name: 'الفجر', key: 'Fajr' },
-          { name: 'الظهر', key: 'Dhuhr' },
-          { name: 'العصر', key: 'Asr' },
-          { name: 'المغرب', key: 'Maghrib' },
-          { name: 'العشاء', key: 'Isha' }
-        ];
-
-        let nextPrayer = null;
-        let minDiff = Infinity;
-
-        prayers.forEach(p => {
-          const timeStr = convertArabicNumeralsToEnglish(prayerTimes[p.key]);
-          const [h, m] = timeStr.split(':');
-          const pDate = new Date();
-          pDate.setHours(parseInt(h), parseInt(m), 0);
-          
-          let diff = pDate - now;
-          
-          // If the prayer time has already passed today, it will be the same prayer tomorrow
-          if (diff < 0) {
-            pDate.setDate(pDate.getDate() + 1);
-            diff = pDate - now;
-          }
-
-          if (diff < minDiff) {
-            minDiff = diff;
-            nextPrayer = { name: p.name, time: pDate, diff };
-          }
-        });
-
-        if (nextPrayer) {
-          const hrs = Math.floor(nextPrayer.diff / 3600000).toString().padStart(2, '0');
-          const mins = Math.floor((nextPrayer.diff % 3600000) / 60000).toString().padStart(2, '0');
-          const secs = Math.floor((nextPrayer.diff % 60000) / 1000).toString().padStart(2, '0');
-          setNextPrayerInfo({ 
-            name: nextPrayer.name, 
-            countdown: `${hrs}:${mins}:${secs}` 
-          });
-        }
-      }
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [prayerTimes]);
-
-  const fetchAdhkar = async () => {
-    try {
-      const { data } = await axios.get(ADHKAR_URL);
-      setAdhkar(data);
-      if (!selectedAdhkarCategory) setSelectedAdhkarCategory(Object.keys(data)[0]);
-    } catch (e) { console.error(e); }
+  const toggleIbadah = (dateKey, itemKey) => {
+    setIbadahLog((prev) => {
+      const dayObj = prev[dateKey] || {};
+      const next = { ...prev, [dateKey]: { ...dayObj, [itemKey]: !dayObj[itemKey] } };
+      localStorage.setItem('ibadah_log', JSON.stringify(next));
+      return next;
+    });
   };
 
-  const fetchTafsir = async (surahId, ayahId, isIndependent = false) => {
-    if (isIndependent) setTafsirLoading(true);
-    try {
-      const { data } = await axios.get(`${TAFSIR_API}/${surahId}/${ayahId}`);
-      if (isIndependent) setIndependentTafsir(data.result);
-      else setSelectedTafsir(data.result);
-    } catch (e) { console.error(e); } finally { setTafsirLoading(false); }
-  };
+  const filteredSurahs = useMemo(() => {
+    let list = surahs.filter((s) => {
+      const q = searchQuery.trim();
+      if (!q) return true;
+      return s.name.includes(q) || (s.englishName && s.englishName.toLowerCase().includes(q.toLowerCase())) || String(s.id) === q;
+    });
+    if (revelationFilter === 'meccan') list = list.filter((s) => s.makkia === 1 || s.revelationType === 'Meccan');
+    else if (revelationFilter === 'medinan') list = list.filter((s) => s.makkia === 0 || s.revelationType === 'Medinan');
+    if (activeSection === 'surahs' && playbackPreference === 'offline') list = list.filter((s) => downloadedSurahIds.includes(s.id));
+    if (surahSort === 'ayahs-desc') list = [...list].sort((a, b) => (b.numberOfAyahs || 0) - (a.numberOfAyahs || 0));
+    else if (surahSort === 'ayahs-asc') list = [...list].sort((a, b) => (a.numberOfAyahs || 0) - (b.numberOfAyahs || 0));
+    return list;
+  }, [surahs, searchQuery, revelationFilter, surahSort, activeSection, playbackPreference, downloadedSurahIds]);
 
-  const login = () => {
-    notify('جاري توجيهك لتسجيل الدخول...', 'info');
-    supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } });
-  };
-  const logout = () => {
-    supabase.auth.signOut();
-    notify('تم تسجيل الخروج بنجاح', 'success');
-  };
-  const handleInstall = async () => {
-    if (!installPrompt) return;
-    installPrompt.prompt();
-    const { outcome } = await installPrompt.userChoice;
-    if (outcome === 'accepted') notify('تم تثبيت التطبيق بنجاح! 🎉', 'success');
-    setInstallPrompt(null);
-    setShowInstallBanner(false);
-  };
-
-  const handleDismissInstall = () => {
-    localStorage.setItem('pwaInstallDismissed', 'true');
-    setShowInstallBanner(false);
-  };
-
- const toggleFavorite = async (surahId) => {
-    if (!user) { login(); return; }
-    const newFavs = favorites.includes(surahId) ? favorites.filter(id => id !== surahId) : [...favorites, surahId];
-    setFavorites(newFavs);
-    await supabase.from('user_data').update({ favorites: newFavs }).eq('user_id', user.id);
-  };
-
-  const saveBookmark = async (ayah) => {
-    const data = { surahId: readingSurah.id, surahName: readingSurah.name, ayahNumber: ayah.numberInSurah };
-    setLastRead(data);
-    localStorage.setItem('lastReadBook', JSON.stringify(data));
-    notify(`تم حفظ مكانك في سورة ${readingSurah.name} - آية ${ayah.numberInSurah}`, 'success');
-    if (user) {
-      await supabase.from('profiles').update({ last_read: data }).eq('id', user.id);
-    }
-    fetchTafsir(readingSurah.id, ayah.numberInSurah);
-  };
-
-  const openReadingMode = async (surah) => {
-    setReadingSurah(surah);
-    setReadingLoading(true);
-    setSelectedTafsir(null);
-    try {
-      const { data } = await axios.get(`https://api.alquran.cloud/v1/surah/${surah.id}/quran-simple-enhanced`);
-      setSurahText({
-        ayahs: data.data.ayahs.map(v => ({ number: v.number, numberInSurah: v.numberInSurah, text: v.text }))
-      });
-    } catch (e) { console.error(e); notify('خطأ في تحميل النص', 'error'); } finally { setReadingLoading(false); }
-  };
-
-  const getAudioUrl = (surah, reciter) => {
-    if (!reciter || !reciter.moshaf) return null;
-    const moshaf = reciter.moshaf.find(m => m.surah_list.split(',').map(Number).includes(surah.id)) || reciter.moshaf[0];
-    return `${moshaf.server}${surah.id.toString().padStart(3, '0')}.mp3`;
-  };
-
-  const playSurah = (surah, reciter = selectedReciter) => {
-    const url = getAudioUrl(surah, reciter);
-    if (!url) return;
-    if (currentSurah?.id === surah.id && isPlaying) {
-      audioRef.current.pause();
-      setIsPlaying(false);
-    } else {
-      audioRef.current.src = url;
-      audioRef.current.play();
-      setCurrentSurah(surah);
-      setIsPlaying(true);
-    }
-  };
-
-  const downloadSurah = async (surah) => {
-    const url = getAudioUrl(surah, selectedReciter);
-    try {
-      const res = await fetch(url);
-      const blob = await res.blob();
-      const link = document.body.appendChild(document.createElement('a'));
-      link.href = URL.createObjectURL(blob);
-      link.download = `${surah.name}.mp3`;
-      link.click();
-      document.body.removeChild(link);
-    } catch { window.open(url, '_blank'); }
-  };
+  const hifzPlans = JSON.parse(localStorage.getItem('hifz_plans') || '[]');
+  const memorizedTotal = hifzPlans.reduce((sum, p) => sum + (p.memorized?.length || 0), 0);
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const todayIbadah = ibadahLog[todayKey] || {};
+  const prayersLoggedToday = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].filter((k) => todayIbadah[k]).length;
 
   useEffect(() => {
-    const audio = audioRef.current;
-    const update = () => setProgress((audio.currentTime / audio.duration) * 100 || 0);
-    audio.addEventListener('timeupdate', update);
-    audio.addEventListener('ended', () => setIsPlaying(false));
-    return () => audio.removeEventListener('timeupdate', update);
+    hideSplashScreen();
   }, []);
 
-  const filteredSurahs = surahs.filter(s => s.name.includes(searchQuery)).filter(s => activeTab === 'all' || favorites.includes(s.id));
+  useEffect(() => {
+    if (loading || showLaunchSplash || showOnboarding) return undefined;
+    try {
+      if (localStorage.getItem('location_prompted_v1')) return undefined;
+    } catch {
+      return undefined;
+    }
+    const tId = setTimeout(() => {
+      setLocationPromptOpen(true);
+    }, 350);
+    return () => clearTimeout(tId);
+  }, [loading, showLaunchSplash, showOnboarding]);
 
-  if (loading) return (
-    <div className="loading-container">
-      <Loader2 className="animate-spin" size={48} color="var(--primary)" />
-      <p>جاري تحميل تطبيق القرآن...</p>
-    </div>
-  );
+  useEffect(() => {
+    if (loading) return;
+    trackAppUserPresence({ user, city }).catch(() => {});
+  }, [user, city, loading]);
+
+  const isActiveAyahFav =
+    activeAyah &&
+    readingSurah &&
+    favoriteAyahs.some((a) => a.surahId === readingSurah.id && a.ayahNumber === activeAyah.numberInSurah);
+
+  const navigateActiveAyah = (delta) => {
+    if (!surahText?.ayahs?.length) return;
+    const currentIdx = activeAyah ? surahText.ayahs.findIndex((a) => a.numberInSurah === activeAyah.numberInSurah) : 0;
+    const nextIdx = Math.max(0, Math.min(surahText.ayahs.length - 1, currentIdx + delta));
+    const targetAyah = surahText.ayahs[nextIdx];
+    if (targetAyah) {
+      saveBookmark(targetAyah);
+      scrollToAyah(targetAyah.numberInSurah);
+      if (tafsirModalOpen && readingSurah) {
+        fetchTafsir(readingSurah.id, targetAyah.numberInSurah, false);
+      }
+      if (repeatAyahRef.current && playingAyahKey && readingSurah) {
+        playAyahAudio(readingSurah.id, targetAyah.numberInSurah, true);
+      }
+    }
+  };
+
+  const exportBackup = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      favorites,
+      favoriteAyahs,
+      bookmarks,
+      notes,
+      lastRead,
+      khatmaPlan,
+      completedKhatmaDays,
+      hifzPlans,
+      ibadahLog,
+      activityStats,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'quran_karim_backup.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    notify('تم تصدير النسخة الاحتياطية بنجاح', 'success');
+  };
 
   return (
-    <div className="app-container" style={{ padding: 0, maxWidth: 'none' }}>
-      <header>
-        <div className="header-brand">
-          <div className="header-icon"><BookOpen size={32} fill="currentColor" /></div>
-          <div>
-            <h1>القرآن الكريم</h1>
-            <p className="dev-credit">بإشراف المطور حمزة اعمرني</p>
-          </div>
-        </div>
-
-        <div className="header-search-container" style={{ flex: 1, margin: '0 2rem', maxWidth: '600px', position: 'relative' }}>
-          <input type="text" placeholder="ابحث في القرآن..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
-          <Search size={18} style={{ position: 'absolute', left: '1rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          {lastRead && (
-            <button className="resume-header-btn" onClick={() => openReadingMode(surahs.find(s => s.id === lastRead.surahId))}>
-              <Bookmark size={18} /> استكمال القراءة
-            </button>
-          )}
-          <button className="theme-toggle" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-            {theme === 'dark' ? <Sun size={22} /> : <Moon size={22} />}
+    <>
+      <LaunchSplash
+        visible={showLaunchSplash || loading}
+        loading={loading}
+        progress={initProgress}
+        onFinish={() => setShowLaunchSplash(false)}
+      />
+      {!loading && showOnboarding ? (
+        <Onboarding
+          onComplete={() => {
+            localStorage.setItem('onboardingCompleted', 'true');
+            setShowOnboarding(false);
+          }}
+        />
+      ) : !loading ? (
+        <div className="app-shell">
+      <header className="app-header">
+        <div className="app-header-right">
+          <button type="button" className="header-icon-btn" onClick={() => setDrawerOpen(true)} aria-label="فتح القائمة">
+            <Menu size={22} />
           </button>
-
-          <div className="auth-bar">
-            {user ? (
-              <div className="user-info">
-                <img src={user.user_metadata.avatar_url} className="user-avatar" alt="User" />
-                <button onClick={logout} className="logout-btn">خروج</button>
-              </div>
-            ) : (
-              <button onClick={login} className="login-btn" style={{ background: '#047857' }}><User size={20} /> دخول</button>
-            )}
+          <div className="header-logo-wrap" onClick={() => setActiveSection('home')}>
+            <div className="header-logo-badge"><BookOpen size={20} /></div>
+            <div>
+              <h1>{t(language, 'appName')}</h1>
+              <span>{t(language, 'appSub')}</span>
+            </div>
           </div>
+        </div>
+
+        <div className="app-header-actions">
+          <button type="button" className="header-icon-btn" onClick={() => setActiveSection('search')} aria-label="البحث">
+            <Search size={19} />
+          </button>
+          <button type="button" className="header-icon-btn" onClick={() => setActiveSection('notifications')} aria-label="التنبيهات">
+            <Bell size={19} />
+          </button>
+          <button
+            type="button"
+            className="header-icon-btn"
+            onClick={() => setThemeMode(effectiveTheme === 'dark' ? 'light' : 'dark')}
+            aria-label="المظهر"
+          >
+            {effectiveTheme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
+          </button>
         </div>
       </header>
 
-      <div className="info-strip" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--card-bg)', padding: '0.8rem 2rem', margin: '1rem auto', maxWidth: '1200px', borderRadius: '12px', flexWrap: 'wrap', gap: '1rem', boxShadow: '0 4px 15px rgba(0,0,0,0.05)', border: '1px solid var(--border-color)' }}>
-        <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text)' }}>
-            <Calendar size={18} color="var(--primary)" />
-            <span>{new Date().toLocaleDateString('ar-EG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text)', borderRight: '2px solid var(--border-color)', paddingRight: '1.5rem' }}>
-            <Moon size={18} color="var(--primary)" />
-            <span>{hijriDateStr}</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text)', borderRight: '2px solid var(--border-color)', paddingRight: '1.5rem' }}>
-            <Clock size={18} color="var(--primary)" />
-            <span style={{ direction: 'ltr' }}>{currentTimeStr}</span>
-          </div>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'var(--primary-light)', color: 'var(--primary)', padding: '0.5rem 1rem', borderRadius: '8px', fontWeight: 'bold' }}>
-          <Clock size={18} />
-          <span>الوقت المتبقي لصلاة {nextPrayerInfo.name}: <span style={{ direction: 'ltr', display: 'inline-block', minWidth: '70px', textAlign: 'center' }}>{nextPrayerInfo.countdown}</span></span>
-        </div>
-      </div>
+      <Drawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        activeSection={activeSection}
+        onNavigate={(sec) => setActiveSection(sec)}
+        user={user}
+        onLogin={login}
+        onLogout={logout}
+      />
 
-      {/* PWA Install Banner */}
-      <AnimatePresence>
-        {showInstallBanner && (
-          <motion.div
-            initial={{ y: -80, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: -80, opacity: 0 }}
-            className="pwa-install-banner"
-          >
-            <div className="pwa-install-content">
-              <div className="pwa-install-icon">📲</div>
-              <div className="pwa-install-text">
-                <strong>ثبّت التطبيق</strong>
-                <span>استمتع بالقرآن الكريم كتطبيق على هاتفك أو حاسوبك</span>
-              </div>
-            </div>
-            <div className="pwa-install-actions">
-              <button className="pwa-install-btn" onClick={handleInstall}>تثبيت</button>
-              <button className="pwa-dismiss-btn" onClick={handleDismissInstall}>×</button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <section className="hero-banner">
-        <motion.h2 initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>القرآن الكريم</motion.h2>
-        <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.2 }}>{"وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا"}</motion.p>
-      </section>
-
-      <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '0 2rem' }}>
-        {lastRead && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="khatm-card-premium"
-            onClick={() => openReadingMode(surahs.find(s => s.id === lastRead.surahId))}
-          >
-            <div className="khatm-content">
-              <div className="khatm-text">
-                <span className="khatm-label">واصل من حيث توقفت</span>
-                <h3>سورة {lastRead.surahName}</h3>
-                <p>آية رقم {lastRead.ayahNumber}</p>
-              </div>
-              <div className="khatm-icon-glow">
-                <Bookmark size={60} fill="rgba(255,255,255,0.2)" />
-              </div>
-            </div>
-            <div className="khatm-action-hint">اضغط للمتابعة <BookOpen size={16} /></div>
-          </motion.div>
+      <main className={`main-shell ${currentSurah ? 'with-player' : ''}`}>
+        <UpdateAndBroadcastOverlay
+          updateInfo={updateInfo}
+          onDismissUpdate={() => setUpdateInfo(null)}
+          announcement={remoteAnnouncement}
+          onDismissAnnouncement={() => {
+            if (remoteAnnouncement?.id) markBroadcastSeen(remoteAnnouncement.id);
+            setRemoteAnnouncement(null);
+          }}
+          onNavigate={(sec) => setActiveSection(sec)}
+        />
+        {activeSection === 'home' && (
+          <HomeView
+            language={language}
+            city={city}
+            hijriDateStr={hijriDateStr}
+            hijriDay={hijriDay}
+            prayerTimes={prayerTimes}
+            nextPrayerInfo={nextPrayerInfo}
+            currentPrayerKey={currentPrayerKey}
+            lastRead={lastRead}
+            surahs={surahs}
+            dailyStats={{
+              pagesReadToday: activityStats.pagesToday || 0,
+              ayahsMemorized: memorizedTotal,
+              adhkarToday: activityStats.adhkarToday || 0,
+              prayersLoggedToday,
+              totalReadingDays: activityStats.readingDays?.length || 0,
+            }}
+            challengeCompleted={challengeCompleted}
+            onCompleteChallenge={() => {
+              setChallengeCompleted(true);
+              confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 }, colors: ['#047857', '#c89b3c', '#ffffff'] });
+              notify('تقبل الله طاعتك!', 'success');
+            }}
+            onNavigate={(sec) => setActiveSection(sec)}
+            onOpenReading={(s) => openReadingMode(s, lastRead?.surahId === s?.id ? lastRead.ayahNumber : null)}
+            onListenVerse={(v) => playAyahAudio(v.surahId, v.ayahNumber)}
+            onShareText={shareTextContent}
+            onFavoriteVerse={(v) => toggleFavoriteAyah({ id: v.surahId, name: v.surahName }, v)}
+            onOpenSite={() => openExternalUrl(APP_SITE_URL)}
+          />
         )}
 
-        <nav className="tabs">
-          <div className={`tab ${activeTab === 'all' ? 'active' : ''}`} onClick={() => setActiveTab('all')}>السور</div>
-          <div className={`tab ${activeTab === 'favorites' ? 'active' : ''}`} onClick={() => setActiveTab('favorites')}>المفضلة</div>
-          <div className={`tab ${activeTab === 'tafsir' ? 'active' : ''}`} onClick={() => setActiveTab('tafsir')}>تفسير السور</div>
-          <div className={`tab ${activeTab === 'khatma' ? 'active' : ''}`} onClick={() => setActiveTab('khatma')}>خطة الختمة</div>
-          <div className={`tab ${activeTab === 'challenge' ? 'active' : ''}`} onClick={() => setActiveTab('challenge')}>تحدي 30 يوم</div>
-          <div className={`tab ${activeTab === 'adhkar' ? 'active' : ''}`} onClick={() => setActiveTab('adhkar')}>الأذكار</div>
-          <div className={`tab ${activeTab === 'duas' ? 'active' : ''}`} onClick={() => setActiveTab('duas')}>أدعية مختارة</div>
-          <div className={`tab ${activeTab === 'prayers' ? 'active' : ''}`} onClick={() => setActiveTab('prayers')}>مواقيت الصلاة</div>
-          <div className={`tab ${activeTab === 'help' ? 'active' : ''}`} onClick={() => setActiveTab('help')}>كيفية الاستخدام</div>
-          <div className={`tab ${activeTab === 'about' ? 'active' : ''}`} onClick={() => setActiveTab('about')}>عن التطبيق</div>
-        </nav>
+        {(activeSection === 'mushaf' || activeSection === 'surahs') && (
+          <div className="section-page">
+            <div className="card section-hero-mini">
+              <div className="section-title-row">
+                <BookOpen size={24} color="var(--primary)" />
+                <h2>{activeSection === 'surahs' ? 'الاستماع للقرآن والتحميل' : 'القرآن الكريم (114 سورة)'}</h2>
+              </div>
+              {lastRead && (
+                <button
+                  type="button"
+                  className="resume-inline-btn"
+                  onClick={() => openReadingMode(surahs.find((s) => s.id === lastRead.surahId) || surahs[0], lastRead.ayahNumber)}
+                >
+                  <Bookmark size={16} />
+                  <span>متابعة القراءة: سورة {lastRead.surahName} (آية {lastRead.ayahNumber})</span>
+                </button>
+              )}
 
-        {activeTab === 'all' || activeTab === 'favorites' ? (
-          <>
-            <div className="controls-grid" style={{ gridTemplateColumns: '1fr' }}>
-              <div className="card">
-                <label className="label">اختر القارئ للاستماع</label>
-                <select value={selectedReciter?.id} onChange={(e) => setSelectedReciter(reciters.find(r => r.id === parseInt(e.target.value)))}>
-                  {reciters.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-                </select>
+              <div className="surahs-toolbar">
+                <div className="search-input-wrap">
+                  <Search size={17} className="search-input-icon" />
+                  <ImeInput type="text" placeholder="ابحث باسم السورة أو رقمها..." value={searchQuery} onChange={(val) => setSearchQuery(val)} />
+                </div>
+                <div className="surahs-filter-row custom-pills-toolbar">
+                  <div className="surah-pill-group">
+                    {[
+                      { id: 'all', label: 'الكل (114)' },
+                      { id: 'meccan', label: 'المكية' },
+                      { id: 'medinan', label: 'المدنية' },
+                    ].map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`surah-filter-pill ${revelationFilter === item.id ? 'active' : ''}`}
+                        onClick={() => setRevelationFilter(item.id)}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="surah-pill-group">
+                    {[
+                      { id: 'order', label: 'المصحف' },
+                      { id: 'ayahs-desc', label: 'الأطول' },
+                      { id: 'ayahs-asc', label: 'الأقصر' },
+                    ].map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`surah-filter-pill ${surahSort === item.id ? 'active' : ''}`}
+                        onClick={() => setSurahSort(item.id)}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className="surah-filter-pill"
+                      onClick={() => setActiveSection('downloads')}
+                    >
+                      <DownloadCloud size={14} style={{ display: 'inline', verticalAlign: 'middle', marginLeft: '4px' }} />
+                      التنزيلات ({downloadedEntries.length})
+                    </button>
+                    <button
+                      type="button"
+                      className="view-toggle-btn"
+                      onClick={() => setSurahViewMode(surahViewMode === 'grid' ? 'list' : 'grid')}
+                      aria-label="تبديل العرض"
+                    >
+                      {surahViewMode === 'grid' ? <List size={18} /> : <LayoutGrid size={18} />}
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
-            <div className="surahs-grid">
-              {filteredSurahs.map((surah) => (
-                <motion.div layout key={surah.id} className="card surah-card">
-                  <div className="surah-info">
-                    <div className="surah-number">{surah.id}</div>
-                    <div style={{ display: 'flex', flexDirection: 'column' }}>
-                      <div className="surah-name">{surah.name}</div>
-                      <div className="surah-english">{surah.englishName || `Surah ${surah.id}`}</div>
+
+            {activeSection === 'surahs' && (
+              <BatchDownloader
+                reciters={reciters}
+                selectedReciter={selectedReciter}
+                onSelectReciter={setSelectedReciter}
+                totalSurahs={surahs.length}
+                downloadedIds={downloadedSurahIds}
+                batchState={batchState}
+                onStartBatch={startBatchDownload}
+                onPauseBatch={pauseBatchDownload}
+                onCancelBatch={cancelBatchDownload}
+                onDeleteReciterFolder={handleDeleteReciterFolder}
+                playbackPreference={playbackPreference}
+                onChangePreference={handleChangePreference}
+              />
+            )}
+
+            {activeSection === 'surahs' && playbackPreference === 'offline' && filteredSurahs.length === 0 ? (
+              <div className="card empty-state-card">
+                <WifiOff size={40} color="var(--primary)" />
+                <h3>لا توجد سور محملة لهذا القارئ بعد</h3>
+                <p>يمكنك تحميل جميع السور دفعة واحدة من الأعلى أو التبديل إلى الاستماع أونلاين</p>
+                <button type="button" className="login-btn" onClick={() => handleChangePreference('online')}>
+                  الانتقال إلى الاستماع أونلاين
+                </button>
+              </div>
+            ) : (
+              <div className={`surahs-grid ${surahViewMode === 'list' ? 'list-mode' : ''}`}>
+                {filteredSurahs.map((surah) => {
+                  const isDownloaded = downloadedSurahIds.includes(surah.id);
+                  const isFav = favorites.includes(surah.id);
+                  const isMeccan = surah.makkia === 1 || surah.revelationType === 'Meccan';
+                  const savedMarkAyah = pinnedMarks[surah.id] || (lastRead?.surahId === surah.id ? lastRead.ayahNumber : null);
+                  return (
+                    <div key={surah.id} className="card surah-card">
+                      <div className="surah-info" onClick={() => openReadingMode(surah, savedMarkAyah)} style={{ cursor: 'pointer' }}>
+                        <div className="surah-number">{surah.id}</div>
+                        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                          <div className="surah-name">{surah.name}</div>
+                          <div className="surah-meta-sub">
+                            <span>{surah.englishName}</span>
+                            <span>•</span>
+                            <span>{isMeccan ? 'مكية' : 'مدنية'}</span>
+                            {surah.numberOfAyahs && <><span>•</span><span>{surah.numberOfAyahs} آية</span></>}
+                          </div>
+                          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', marginTop: '0.2rem' }}>
+                            {isDownloaded && <span className="offline-badge-mini"><CheckCircle size={11} /> محملة • بدون إنترنت</span>}
+                            {savedMarkAyah && (
+                              <button
+                                type="button"
+                                className="bookmark-jump-pill"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openReadingMode(surah, savedMarkAyah);
+                                }}
+                                title="الانتقال مباشرة لموضع القراءة المحفوظ"
+                              >
+                                <Bookmark size={11} fill="currentColor" />
+                                <span>موضعك: آية {savedMarkAyah}</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="surah-actions">
+                        <button type="button" className={`action-btn favorite ${isFav ? 'active' : ''}`} onClick={() => toggleFavorite(surah.id)}>
+                          <Heart size={17} fill={isFav ? '#ef4444' : 'none'} />
+                        </button>
+                        <button type="button" className="action-btn" onClick={() => openReadingMode(surah)}>
+                          <BookOpen size={17} />
+                        </button>
+                        <button type="button" className="action-btn" onClick={() => playSurah(surah)}>
+                          {currentSurah?.id === surah.id && isPlaying ? <Pause size={17} /> : <Play size={17} />}
+                        </button>
+                        <button type="button" className={`action-btn ${isDownloaded ? 'downloaded' : ''}`} onClick={() => downloadSurah(surah)}>
+                          {isDownloaded ? <CheckCircle size={17} /> : <Download size={17} />}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                  <div className="surah-actions">
-                    <button className={`action-btn favorite ${favorites.includes(surah.id) ? 'active' : ''}`} onClick={() => toggleFavorite(surah.id)} title="تفضيل"><Heart size={18} fill={favorites.includes(surah.id) ? "#ef4444" : "none"} /></button>
-                    <button className="action-btn" onClick={() => openReadingMode(surah)} title="قراءة وتفسير"><BookOpen size={18} /></button>
-                    <button className="action-btn" onClick={() => playSurah(surah)} title="استماع"><Play size={18} /></button>
-                    <button className="action-btn" onClick={() => downloadSurah(surah)} title="تحميل"><Download size={18} /></button>
-                  </div>
-                </motion.div>
-              ))}
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {(activeSection === 'favorites' || activeSection === 'bookmarks') && (
+          <FavoritesView
+            initialTab={activeSection === 'bookmarks' ? 'bookmarks' : 'surahs'}
+            surahs={surahs}
+            favoriteSurahIds={favorites}
+            favoriteAyahs={favoriteAyahs}
+            bookmarks={bookmarks}
+            notes={notes}
+            onSaveNote={({ title, body }) => {
+              const next = [{ id: Date.now(), title, body, date: new Date().toLocaleDateString('ar-EG') }, ...notes];
+              setNotes(next);
+              localStorage.setItem('personal_notes', JSON.stringify(next));
+              notify('تم حفظ الملاحظة بنجاح', 'success');
+            }}
+            onDeleteNote={(id) => {
+              const next = notes.filter((n) => n.id !== id);
+              setNotes(next);
+              localStorage.setItem('personal_notes', JSON.stringify(next));
+            }}
+            onRemoveBookmark={(sId, aNum) => {
+              const next = bookmarks.filter((b) => !(b.surahId === sId && b.ayahNumber === aNum));
+              setBookmarks(next);
+              localStorage.setItem('reading_bookmarks', JSON.stringify(next));
+            }}
+            onToggleFavoriteSurah={toggleFavorite}
+            onRemoveFavoriteAyah={removeFavoriteAyah}
+            onOpenSurah={(s, ayahNum) => openReadingMode(s, ayahNum)}
+            onPlaySurah={(s) => playSurah(s)}
+          />
+        )}
+
+        {activeSection === 'tafsir' && (
+          <div className="section-page">
+            <div className="card section-hero-mini">
+              <div className="section-title-row">
+                <BookText size={24} color="var(--primary)" />
+                <h2>تفسير القرآن الكريم</h2>
+              </div>
+              <p>التفسير الميسر للآيات الكريمة من مصدر موثوق</p>
             </div>
-          </>
-        ) : activeTab === 'tafsir' ? (
-          <div className="tafsir-full-tab">
             <div className="card tafsir-controls">
               <div className="grid-2">
                 <div>
                   <label className="label">اختر السورة</label>
-                  <select value={tafsirSurahId} onChange={(e) => setTafsirSurahId(e.target.value)}>
-                    {surahs.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                  </select>
+                  <button
+                    type="button"
+                    className="themed-picker-trigger"
+                    onClick={() => setTafsirSurahPickerOpen(true)}
+                  >
+                    <span>
+                      {(() => {
+                        const found = surahs.find((s) => s.id === Number(tafsirSurahId));
+                        return found ? `${found.id}. ${found.name}` : 'اختر السورة';
+                      })()}
+                    </span>
+                    <ChevronDown size={18} />
+                  </button>
+                  <SurahPickerModal
+                    open={tafsirSurahPickerOpen}
+                    onClose={() => setTafsirSurahPickerOpen(false)}
+                    surahs={surahs}
+                    selectedSurahId={tafsirSurahId}
+                    onSelect={(s) => {
+                      setTafsirSurahId(s.id);
+                      setTafsirAyahId(1);
+                    }}
+                    title="اختر السورة للتفسير"
+                  />
                 </div>
                 <div>
                   <label className="label">رقم الآية</label>
-                  <input type="number" min="1" value={tafsirAyahId} onChange={(e) => setTafsirAyahId(e.target.value)} />
+                  <input type="number" min="1" value={tafsirAyahId} onChange={(e) => setTafsirAyahId(Math.max(1, parseInt(e.target.value, 10) || 1))} />
                 </div>
               </div>
-              <button className="login-btn w-full mt-1" onClick={() => fetchTafsir(tafsirSurahId, tafsirAyahId, true)}>بحث في التفسير</button>
+              <div className="tafsir-nav-btns">
+                <button type="button" className="login-btn" style={{ flex: 1, justifyContent: 'center' }} onClick={() => fetchTafsir(tafsirSurahId, tafsirAyahId, true)}>عرض التفسير</button>
+                <button type="button" className="setting-action-pill" onClick={() => { const p = Math.max(1, tafsirAyahId - 1); setTafsirAyahId(p); fetchTafsir(tafsirSurahId, p, true); }}>السابقة</button>
+                <button type="button" className="setting-action-pill" onClick={() => { const n = tafsirAyahId + 1; setTafsirAyahId(n); fetchTafsir(tafsirSurahId, n, true); }}>التالية</button>
+              </div>
             </div>
-            {tafsirLoading ? <div className="p-4 text-center"><Loader2 className="animate-spin inline" /> جاري جلب التفسير...</div> : independentTafsir && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="card tafsir-results">
+            {tafsirLoading ? (
+              <div className="card empty-state-card"><Loader2 className="animate-spin" size={32} color="var(--primary)" /><p>جاري جلب التفسير...</p></div>
+            ) : independentTafsir && (
+              <div className="card tafsir-results">
                 <h1>{independentTafsir.sura} - آية {independentTafsir.aya}</h1>
                 <p className="original-ayah-large">{independentTafsir.arabic_text}</p>
                 <div className="tafsir-main">
-                  <h3>تفسير الميسر</h3>
+                  <h3>التفسير الميسر</h3>
                   <p>{independentTafsir.translation}</p>
-                </div>
-              </motion.div>
-            )}
-          </div>
-        ) : activeTab === 'adhkar' ? (
-          <div className="adhkar-section">
-            <div className="categories-scroll">
-              {Object.keys(adhkar).map(cat => (
-                <button key={cat} className={`cat-btn ${selectedAdhkarCategory === cat ? 'active' : ''}`} onClick={() => setSelectedAdhkarCategory(cat)}>{cat}</button>
-              ))}
-            </div>
-            <div className="adhkar-grid">
-              {/* Authenticated Hisn Al Muslim Section */}
-              <div className="dua-category-group">
-                <h2 className="dua-cat-title">حصن المسلم (موثق)</h2>
-                <div className="adhkar-grid">
-                  {Object.entries(HISN_AL_MUSLIM).map(([cat, items]) => (
-                    <div key={cat} style={{ gridColumn: '1/-1' }}>
-                      <h3 style={{ marginBottom: '1rem', color: 'var(--primary)', opacity: 0.8 }}>{cat}</h3>
-                      <div className="adhkar-grid">
-                        {items.map((item, i) => (
-                          <motion.div key={i} className="card zikr-card authenticated-zikr">
-                            <p style={{ fontSize: '1.2rem', fontFamily: 'Scheherazade New' }}>{item.content}</p>
-                            <div className="zikr-footer">
-                              <div className="zikr-badge">التكرار: {item.count}</div>
-                              <small className="zikr-src">المصدر: {item.ref}</small>
-                            </div>
-                          </motion.div>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="ts-divider" style={{ gridColumn: '1/-1', margin: '3rem 0' }}></div>
-
-              {selectedAdhkarCategory && adhkar[selectedAdhkarCategory].map((zikr, idx) => (
-                <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: idx * 0.05 }} key={idx} className="card zikr-card">
-                  <div className="zikr-content-box">
-                    <p>{zikr.content}</p>
-                  </div>
-                  <div className="zikr-footer">
-                    <div className="zikr-badge">التكرار: {zikr.count || 1}</div>
-                    <small className="zikr-src">{zikr.description || 'مصدر موثوق'}</small>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-          </div>
-        ) : activeTab === 'duas' ? (
-          <div className="duas-section">
-            <div className="adhkar-grid">
-              {Object.entries(DUAS_DATA).map(([category, items]) => (
-                <div key={category} className="dua-category-group">
-                  <h2 className="dua-cat-title">{category}</h2>
-                  <div className="adhkar-grid">
-                    {items.map((dua, i) => (
-                      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.1 }} key={i} className="card zikr-card dua-card-premium">
-                        <div className="zikr-content-box">
-                          <p style={{ fontSize: '1.4rem', lineHeight: '2' }}>{dua.text}</p>
-                        </div>
-                        <div className="zikr-footer">
-                          <small className="zikr-src">{dua.src}</small>
-                        </div>
-                      </motion.div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : activeTab === 'help' ? (
-          <div className="help-section">
-            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="card help-card">
-              <div className="help-header">
-                <Info size={32} className="text-emerald-500" />
-                <h2>دليل الاستخدام والختمة</h2>
-              </div>
-              <div className="help-content-grid">
-                <div className="help-item">
-                  <h3>📖 كيف أبدأ الختمة؟</h3>
-                  <p>عند دخولك لوضع "القراءة"، قم بالضغط على أي آية تصل إليها. سيقوم التطبيق تلقائياً بحفظ مكانك ووضع علامة تمييز عليها.</p>
-                </div>
-                <div className="help-item">
-                  <h3>🔖 التذكير التلقائي</h3>
-                  <p>في المرة القادمة التي تفتح فيها التطبيق، ستجد بطاقة علوية تخبرك بآخر سورة وآية توقفت عندها. اضغط عليها لتعود فوراً لمكانك.</p>
-                </div>
-                <div className="help-item">
-                  <h3>🎧 الاستماع والتحميل</h3>
-                  <p>يمكنك اختيار قارئك المفضل من القائمة والاستماع للسور مباشرة أو تحميلها لجهازك بصيغة MP3.</p>
-                </div>
-                <div className="help-item">
-                  <h3>🌙 الوضع الليلي</h3>
-                  <p>استخدم أيقونة الشمس/القمر في الأعلى للتبديل بين وضع النهار ووضع الليل المريح للعين.</p>
-                </div>
-              </div>
-              <div className="help-footer-note">
-                <Bookmark size={20} /> نصيحة: قم بتسجيل الدخول لحفظ ختمتك ومفضلاتك عبر جميع أجهزتك.
-              </div>
-            </motion.div>
-          </div>
-        ) : activeTab === 'challenge' ? (
-          <div className="challenge-section">
-            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="card help-card" style={{ textAlign: 'center' }}>
-              <span className="day-badge" style={{ background: 'var(--primary)', color: '#fff', padding: '0.4rem 1rem', borderRadius: '20px', fontSize: '0.9rem' }}>تحدي اليوم {hijriDay} من الشهر الهجري</span>
-              <h2 className="dua-cat-title" style={{ marginTop: '1.5rem', marginBottom: '0.5rem' }}>{CHALLENGES_DATA[(hijriDay - 1) % CHALLENGES_DATA.length].title}</h2>
-              <p style={{ fontSize: '1.2rem', margin: '1rem 0' }}>{CHALLENGES_DATA[(hijriDay - 1) % CHALLENGES_DATA.length].desc}</p>
-              <div style={{ background: 'var(--card-bg-alt)', padding: '1.5rem', borderRadius: '8px', margin: '1.5rem 0' }}>
-                <span style={{ fontFamily: 'Scheherazade New', fontSize: '1.5rem', color: 'var(--primary)', lineHeight: '2' }}>"{CHALLENGES_DATA[(hijriDay - 1) % CHALLENGES_DATA.length].evidence}"</span>
-                <div style={{ marginTop: '1rem', fontSize: '1rem', color: 'var(--text-muted)' }}>- {CHALLENGES_DATA[(hijriDay - 1) % CHALLENGES_DATA.length].source}</div>
-              </div>
-              <button 
-                className="login-btn" 
-                onClick={completeDailyChallenge}
-                style={{ background: challengeCompleted ? '#28a745' : 'var(--primary)', width: 'auto', padding: '0.8rem 2rem', marginTop: '1rem', fontSize: '1.1rem' }}
-                disabled={challengeCompleted}
-              >
-                {challengeCompleted ? <><CheckCircle size={20} className="inline mr-2" /> تقبل الله منك!</> : <><CheckCircle size={20} className="inline mr-2" /> تم بحمد الله</>}
-              </button>
-            </motion.div>
-          </div>
-        ) : activeTab === 'khatma' ? (
-          <div className="khatma-section">
-            {!khatmaPlan ? (
-              <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="card help-card">
-                <div className="help-header">
-                  <BookCheck size={32} className="text-emerald-500" />
-                  <h2>ضبط خطة الختمة</h2>
-                </div>
-                <div className="controls-grid" style={{ gridTemplateColumns: '1fr', gap: '1rem', marginTop: '1.5rem' }}>
-                  <div>
-                    <label className="label">كم ختمة تريد أن تختم في هذا الشهر؟</label>
-                    <input type="number" min="1" value={khatmaInputs.khatmas} onChange={(e) => setKhatmaInputs({...khatmaInputs, khatmas: parseInt(e.target.value) || 1 })} style={{ width: '100%', padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-color)', color: 'var(--text)' }} />
-                  </div>
-                  <div>
-                    <label className="label">كم يوماً تنوي القراءة خلالها؟ (مثلاً: 30 لشهر كامل)</label>
-                    <input type="number" min="1" max="365" value={khatmaInputs.days} onChange={(e) => setKhatmaInputs({...khatmaInputs, days: parseInt(e.target.value) || 30 })} style={{ width: '100%', padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-color)', color: 'var(--text)' }} />
-                  </div>
-                  <div>
-                    <label className="label">كم مرة تقرأ القرآن في اليوم (عدد الجلسات)؟</label>
-                    <input type="number" min="1" max="20" value={khatmaInputs.sessions} onChange={(e) => setKhatmaInputs({...khatmaInputs, sessions: parseInt(e.target.value) || 5 })} style={{ width: '100%', padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-color)', color: 'var(--text)' }} />
-                  </div>
-                  <button className="login-btn" onClick={calculateKhatmaPlan} style={{ marginTop: '1rem', width: '100%', padding: '1rem' }}>ابدأ خطة الختمة</button>
-                </div>
-              </motion.div>
-            ) : (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                <div className="card text-center relative" style={{ marginBottom: '2rem' }}>
-                  <h3 style={{ color: 'var(--primary)', marginBottom: '1rem', fontSize: '1.5rem' }}>خطتك الحالية للختمة</h3>
-                  <p style={{ fontSize: '1.1rem', marginBottom: '0.5rem' }}>خطتك لمدة <b style={{ color: 'var(--primary)' }}>{khatmaPlan.days}</b> يوماً: قراءة <b style={{ color: 'var(--primary)' }}>{khatmaPlan.totalPagesPerDay}</b> صفحة يومياً.</p>
-                  <p style={{ fontSize: '1.1rem' }}>عليك قراءة <b style={{ color: 'var(--primary)' }}>{khatmaPlan.pagesPerSession}</b> صفحة في كل جلسة.</p>
-                  <button className="theme-toggle" onClick={resetKhatmaPlan} style={{ position: 'absolute', top: '1rem', left: '1rem', background: '#ef4444', color: '#fff', padding: '0.5rem', borderRadius: '50%' }} title="إعادة ضبط الخطة">
-                    <X size={18} />
+                  <small className="tafsir-source-note">المصدر: التفسير الميسر — مجمع الملك فهد لطباعة المصحف الشريف (QuranEnc)</small>
+                  <button
+                    type="button"
+                    className="resume-inline-btn"
+                    style={{ marginTop: '0.75rem', marginBottom: 0 }}
+                    onClick={() => {
+                      setAiInitialPrompt(`اشرح لي هذه الآية: «${independentTafsir.arabic_text}» (من سورة ${independentTafsir.sura} الآية ${independentTafsir.aya}) مع بيان الدروس المستفادة وشرح المفردات.`);
+                      setActiveSection('ai-assistant');
+                    }}
+                  >
+                    <Bot size={16} />
+                    <span>شرح وتدبّر الآية عبر المساعد الإسلامي الذكي</span>
                   </button>
                 </div>
-                
-                <h4 style={{ margin: '2rem 0 1rem', textAlign: 'center', fontSize: '1.3rem' }}>مسار الختمة - {khatmaPlan.days} يوماً</h4>
-                <div className="adhkar-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(80px, 1fr))', gap: '10px' }}>
-                  {Array.from({ length: khatmaPlan.days }).map((_, idx) => {
-                    const day = idx + 1;
-                    const isDone = completedKhatmaDays.includes(day);
-                    return (
-                      <div 
-                        key={day} 
-                        onClick={() => toggleKhatmaDay(day)}
-                        style={{
-                          background: isDone ? '#047857' : 'var(--card-bg)',
-                          color: isDone ? '#fff' : 'var(--text)',
-                          border: isDone ? 'none' : '1px solid var(--border-color)',
-                          borderRadius: '8px',
-                          padding: '1rem 0.5rem',
-                          textAlign: 'center',
-                          cursor: 'pointer',
-                          transition: 'all 0.3s',
-                          boxShadow: '0 2px 5px rgba(0,0,0,0.05)'
-                        }}
-                      >
-                        <div style={{ fontSize: '0.9rem', marginBottom: '0.5rem' }}>يوم {day}</div>
-                        {isDone ? <CheckCircle size={20} style={{ margin: '0 auto' }} /> : <Clock size={20} style={{ margin: '0 auto', opacity: 0.5 }} />}
-                      </div>
-                    );
-                  })}
-                </div>
-              </motion.div>
+              </div>
             )}
           </div>
-        ) : activeTab === 'about' ? (
-          <div className="about-container card help-card" style={{ textAlign: 'center' }}>
-            <div style={{ margin: '1rem auto 2rem', width: '120px', height: '120px', borderRadius: '50%', overflow: 'hidden', border: '4px solid var(--primary)', boxShadow: '0 4px 15px rgba(0,0,0,0.1)' }}>
-              <img src="https://ui-avatars.com/api/?name=Hamza+Amirni&background=047857&color=fff&size=120" alt="Hamza Amirni" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        )}
+
+        {activeSection === 'search' && (
+          <QuranSearchView surahs={surahs} onOpenSurah={(s, ayahNum) => openReadingMode(s, ayahNum)} onPlaySurah={(s) => playSurah(s)} />
+        )}
+
+        {activeSection === 'khatma' && (
+          <div className="section-page">
+            <div className="card section-hero-mini">
+              <div className="section-title-row">
+                <BookCheck size={24} color="var(--primary)" />
+                <h2>خطة ختم القرآن الكريم</h2>
+              </div>
+              <p>اختر مدة الختمة (7 أو 15 أو 30 يوماً أو مخصصة) وتابع إنجازك اليومي</p>
             </div>
-            <h1 style={{ color: 'var(--primary)', marginBottom: '0.5rem', fontSize: '2rem' }}>حمزة اعمرني</h1>
-            <h2 style={{ fontSize: '1.1rem', color: 'var(--text-muted)', marginBottom: '2rem' }}>مطور ومبرمج برمجيات الإسلامية</h2>
-            <div style={{ lineHeight: '1.8', maxWidth: '800px', margin: '0 auto', fontSize: '1.1rem', color: 'var(--text)' }}>
-              <p style={{ marginBottom: '1rem' }}>أنا شاب مسلم أحب التقنية وأسعى لتوظيفها في خدمة ديني وأمتي.</p>
-              <p style={{ marginBottom: '1rem' }}>أنشأت تطبيق "القرآن الكريم" ليكون رفيقًا يوميًا يعيننا على الطاعة ويذكرنا بالله في زحمة الحياة.</p>
-              <p style={{ marginBottom: '1rem' }}>تساعدك المنصة على ختم القرآن وإعداد خطة مخصصة لك، كما تحتوي على أذكار من السنة الصحيحة وتحدي 30 يوم لتعزيز العادات الإيمانية.</p>
-              <p style={{ color: 'var(--primary)', fontWeight: 'bold', margin: '2rem 0 1rem', fontSize: '1.2rem' }}>إن أصبت فمن الله، وإن أخطأت فمن نفسي.</p>
-              <p style={{ background: 'rgba(4, 120, 87, 0.1)', padding: '1rem', borderRadius: '8px' }}>🤲 لا تنسوني ووالدي من دعوة صالحة بظهر الغيب، أن يرحمنا الله ويغفر لنا ويجعل هذا العمل صدقة جارية لنا.</p>
+            {!khatmaPlan ? (
+              <div className="card">
+                <div className="categories-scroll" style={{ marginBottom: '0.85rem' }}>
+                  {[7, 15, 30].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      className={`cat-btn ${khatmaInputs.days === d ? 'active' : ''}`}
+                      onClick={() => {
+                        const updated = { ...khatmaInputs, days: d };
+                        setKhatmaInputs(updated);
+                        calculateKhatmaPlan(updated);
+                      }}
+                    >
+                      ختم في {d} يوماً
+                    </button>
+                  ))}
+                </div>
+                <div className="hifz-grid-inputs">
+                  <div>
+                    <label className="label">عدد الختمات</label>
+                    <input type="number" min="1" value={khatmaInputs.khatmas} onChange={(e) => setKhatmaInputs({ ...khatmaInputs, khatmas: parseInt(e.target.value, 10) || 1 })} />
+                  </div>
+                  <div className="hifz-row-3">
+                    <div><label className="label">الأيام</label><input type="number" min="1" max="365" value={khatmaInputs.days} onChange={(e) => setKhatmaInputs({ ...khatmaInputs, days: parseInt(e.target.value, 10) || 30 })} /></div>
+                    <div><label className="label">الجلسات</label><input type="number" min="1" max="20" value={khatmaInputs.sessions} onChange={(e) => setKhatmaInputs({ ...khatmaInputs, sessions: parseInt(e.target.value, 10) || 5 })} /></div>
+                    <div><label className="label">التذكير</label><input type="time" value={khatmaInputs.reminderTime} onChange={(e) => setKhatmaInputs({ ...khatmaInputs, reminderTime: e.target.value })} /></div>
+                  </div>
+                  <button type="button" className="login-btn w-full" style={{ justifyContent: 'center' }} onClick={() => calculateKhatmaPlan(khatmaInputs)}>
+                    ابدأ خطة الختمة
+                  </button>
+                </div>
+              </div>
+            ) : (() => {
+              const pct = Math.min(100, Math.round((completedKhatmaDays.length / khatmaPlan.days) * 100));
+              const remainingDays = Math.max(0, khatmaPlan.days - completedKhatmaDays.length);
+              const remainingPages = remainingDays * khatmaPlan.totalPagesPerDay;
+              return (
+                <>
+                  <div className="card">
+                    <div className="hifz-active-head">
+                      <div>
+                        <h3>خطتك الحالية ({khatmaPlan.days} يوماً)</h3>
+                        <p>الورد اليومي: <b>{khatmaPlan.totalPagesPerDay}</b> صفحة ({khatmaPlan.pagesPerSession} صفحة/جلسة)</p>
+                      </div>
+                      <button type="button" className="batch-delete-btn" onClick={resetKhatmaPlan}><X size={18} /></button>
+                    </div>
+                    <div className="stats-mini-row" style={{ marginTop: '1rem' }}>
+                      <div className="stat-mini-box"><strong>{completedKhatmaDays.length}</strong><span>منجز</span></div>
+                      <div className="stat-mini-box"><strong>{remainingDays}</strong><span>أيام متبقية</span></div>
+                      <div className="stat-mini-box"><strong>{remainingPages}</strong><span>صفحة متبقية</span></div>
+                    </div>
+                    <div className="home-progress-track" style={{ marginTop: '1rem' }}>
+                      <div className="home-progress-fill" style={{ width: `${pct}%` }} />
+                    </div>
+                    {khatmaPlan.reminderTime && (
+                      <div className="khatma-reminder-note"><Bell size={15} /><span>تذكير يومي: {khatmaPlan.reminderTime}</span></div>
+                    )}
+                  </div>
+                  <div className="khatma-days-grid">
+                    {Array.from({ length: khatmaPlan.days }).map((_, idx) => {
+                      const day = idx + 1;
+                      const isDone = completedKhatmaDays.includes(day);
+                      return (
+                        <button key={day} type="button" className={`khatma-day-cell ${isDone ? 'done' : ''}`} onClick={() => toggleKhatmaDay(day)}>
+                          <span>يوم {day}</span>
+                          {isDone ? <CheckCircle size={18} /> : <Clock size={18} style={{ opacity: 0.5 }} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        )}
+
+        {activeSection === 'hifz' && (
+          <HifzPlannerView surahs={surahs} onOpenSurah={(s, ayahNum) => openReadingMode(s, ayahNum)} onPlayAyah={playAyahAudio} notify={notify} />
+        )}
+
+        {(activeSection === 'journey' || activeSection === 'stats') && (
+          <JourneyStatsView
+            mode={activeSection}
+            activityStats={activityStats}
+            khatmaPlan={khatmaPlan}
+            completedKhatmaDays={completedKhatmaDays}
+            hifzPlansCount={hifzPlans.length}
+            memorizedAyahsTotal={memorizedTotal}
+            favoritesCount={favorites.length}
+            favoriteAyahsCount={favoriteAyahs.length}
+          />
+        )}
+
+        {activeSection === 'adhkar' && (
+          <div className="section-page">
+            <div className="card section-hero-mini">
+              <div className="section-title-row">
+                <Sparkles size={24} color="var(--primary)" />
+                <h2>الأذكار والأدعية</h2>
+              </div>
+              <p>أذكار الصباح والمساء والنوم والاستيقاظ وبعد الصلاة والدخول والخروج والأدعية الموثقة</p>
+            </div>
+            <div className="categories-scroll">
+              {Object.keys(adhkar).map((cat) => (
+                <button key={cat} type="button" className={`cat-btn ${selectedAdhkarCategory === cat ? 'active' : ''}`} onClick={() => setSelectedAdhkarCategory(cat)}>
+                  {cat}
+                </button>
+              ))}
+            </div>
+            <div className="adhkar-grid">
+              {(adhkar[selectedAdhkarCategory] || []).map((zikr, idx) => {
+                const maxCount = parseInt(zikr.count, 10) || 1;
+                const key = `${selectedAdhkarCategory}_${idx}`;
+                const remaining = adhkarCounts[key] !== undefined ? adhkarCounts[key] : maxCount;
+                const isFinished = remaining === 0;
+                const sourceText = zikr.ref || zikr.description || 'مصدر موثوق';
+                return (
+                  <div key={key} className={`card zikr-card ${isFinished ? 'zikr-done' : ''}`}>
+                    <div className="zikr-content-box"><p>{zikr.content}</p></div>
+                    <div className="zikr-meta-line">
+                      <small className="zikr-src">{sourceText}</small>
+                      <span>التكرار: {maxCount}</span>
+                    </div>
+                    <div className="zikr-controls-row">
+                      <button type="button" className={`zikr-counter-btn ${isFinished ? 'done' : ''}`} onClick={() => handleZikrTap(key, maxCount)}>
+                        {isFinished ? 'تم الذكر ✓' : `تسبيح (${remaining})`}
+                      </button>
+                      <button type="button" className="action-btn" onClick={() => setAdhkarCounts((p) => ({ ...p, [key]: maxCount }))}><RotateCcw size={16} /></button>
+                      <button type="button" className="action-btn" onClick={() => shareTextContent({ title: selectedAdhkarCategory, text: `${zikr.content}\n(${sourceText})` })}><Share2 size={16} /></button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
-        ) : (
-          <div className="prayer-times-section">
-            <div className="card city-selector">
-              <label className="label">اختيار المدينة</label>
+        )}
+
+        {activeSection === 'tasbih' && (
+          <TasbihView
+            onAddTasbihCount={(delta) => {
+              setActivityStats((prev) => {
+                const next = { ...prev, totalTasbih: (prev.totalTasbih || 0) + delta };
+                localStorage.setItem('activity_stats', JSON.stringify(next));
+                return next;
+              });
+            }}
+          />
+        )}
+
+        {activeSection === 'ibadah' && <IbadahTrackerView ibadahLog={ibadahLog} onToggleIbadah={toggleIbadah} />}
+
+        {activeSection === 'prayers' && (
+          <div className="section-page">
+            <div className="card section-hero-mini">
+              <div className="section-title-row"><Clock size={24} color="var(--primary)" /><h2>مواقيت الصلاة</h2></div>
+              <p>{new Date().toLocaleDateString('ar-EG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })} • {hijriDateStr}</p>
+            </div>
+            <div className="card">
+              <label className="label">المدينة وطريقة الحساب</label>
               <div className="city-input-group">
-                <input
-                  list="moroccan-cities"
-                  type="text"
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="ابحث عن مدينة (مثلاً: Casablanca)"
-                />
-                <datalist id="moroccan-cities">
-                  {MOROCCAN_CITIES.map(c => <option key={c} value={c} />)}
-                </datalist>
-                <button className="login-btn" onClick={() => fetchPrayerTimes(city)}>تحديث</button>
-                <button className="theme-toggle" title="تحديد موقعي" onClick={detectLocation} style={{ background: 'var(--primary)', color: '#fff', borderRadius: '8px', padding: '0.6rem' }}>
-                  <MapPin size={22} />
-                </button>
+                <ImeInput list="moroccan-cities" type="text" value={city} onChange={(val) => setCity(val)} placeholder="ابحث عن مدينة" />
+                <datalist id="moroccan-cities">{MOROCCAN_CITIES.map((c) => <option key={c} value={c} />)}</datalist>
+                <button type="button" className="login-btn" onClick={() => fetchPrayerTimes(city, prayerMethod, true)}>تحديث</button>
+                <button type="button" className="action-btn" onClick={detectLocation} style={{ background: 'var(--primary)', color: '#fff', padding: '0.7rem' }}><MapPin size={20} /></button>
               </div>
+              <div className="pill-choice-row" style={{ marginTop: '0.85rem' }}>
+                {[
+                  { id: 3, name: 'رابطة العالم الإسلامي' },
+                  { id: 4, name: 'أم القرى' },
+                  { id: 5, name: 'الهيئة المصرية' },
+                  { id: 2, name: 'ISNA' },
+                  { id: 1, name: 'كراتشي' },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`surah-filter-pill ${prayerMethod === m.id ? 'active' : ''}`}
+                    onClick={() => {
+                      setPrayerMethod(m.id);
+                      fetchPrayerTimes(city, m.id, true);
+                    }}
+                  >
+                    {m.name}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="resume-inline-btn"
+                style={{ marginTop: '0.75rem', marginBottom: 0 }}
+                onClick={() => setActiveSection('notifications')}
+              >
+                <Bell size={16} />
+                <span>تخصيص تنبيهات الصلوات الخمس (عند الوقت أو قبله بـ 5/10/15 د)</span>
+              </button>
             </div>
             {prayerTimes && (
               <div className="prayer-grid">
                 {[
-                  { name: 'الفجر', key: 'Fajr', icon: <Sunrise size={24} /> },
-                  { name: 'الظهر', key: 'Dhuhr', icon: <Sun size={24} /> },
-                  { name: 'العصر', key: 'Asr', icon: <Sunset size={24} /> },
-                  { name: 'المغرب', key: 'Maghrib', icon: <Sunset size={24} color="#f97316" /> },
-                  { name: 'العشاء', key: 'Isha', icon: <MoonStar size={24} color="#6366f1" /> }
-                ].map(p => (
-                  <div key={p.key} className="card prayer-card">
+                  { name: 'الفجر', key: 'Fajr', icon: <Sunrise size={22} /> },
+                  { name: 'الشروق', key: 'Sunrise', icon: <Sun size={22} color="#eab308" /> },
+                  { name: 'الظهر', key: 'Dhuhr', icon: <Sun size={22} /> },
+                  { name: 'العصر', key: 'Asr', icon: <Sunset size={22} /> },
+                  { name: 'المغرب', key: 'Maghrib', icon: <Sunset size={22} color="#f97316" /> },
+                  { name: 'العشاء', key: 'Isha', icon: <MoonStar size={22} color="#6366f1" /> },
+                ].map((p) => (
+                  <div key={p.key} className={`card prayer-card ${nextPrayerInfo.key === p.key ? 'next-prayer-highlight' : ''}`}>
                     <div className="p-icon">{p.icon}</div>
                     <div className="p-name">{p.name}</div>
-                    <div className="p-time">{prayerTimes[p.key]}</div>
+                    <div className="p-time">{String(prayerTimes[p.key] || '').split(' ')[0]}</div>
                   </div>
                 ))}
               </div>
             )}
           </div>
         )}
-      </div>
 
-      {/* Professional Reading Room */}
+        {activeSection === 'qibla' && <QiblaView city={city} notify={notify} />}
+        {activeSection === 'tajwid' && <TajwidView />}
+        {activeSection === 'learn-prayer' && <LearnPrayerView />}
+        {activeSection === 'hadiths' && <HadithsView onShareText={shareTextContent} />}
+        {activeSection === 'prophets' && <ProphetsStoriesView />}
+        {activeSection === 'names99' && <Names99View />}
+        {activeSection === 'quiz' && <IslamicQuizView />}
+        {activeSection === 'calendar' && <HijriCalendarView hijriDateStr={hijriDateStr} notify={notify} />}
+        {activeSection === 'ramadan' && <RamadanModeView prayerTimes={prayerTimes} onNavigate={(sec) => setActiveSection(sec)} />}
+        {activeSection === 'challenges' && (
+          <DailyChallengesView
+            hijriDay={hijriDay}
+            challengeCompleted={challengeCompleted}
+            onCompleteDaily={() => {
+              setChallengeCompleted(true);
+              confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 }, colors: ['#047857', '#c89b3c', '#ffffff'] });
+              notify('تقبل الله طاعتك!', 'success');
+            }}
+          />
+        )}
+
+        {activeSection === 'notifications' && (
+          <NotificationCenterView
+            prefs={notifPrefs}
+            onUpdatePrefs={handleUpdateNotifPrefs}
+            prayerTimes={prayerTimes}
+            city={city}
+            language={language}
+            onNavigate={(sec) => setActiveSection(sec)}
+          />
+        )}
+
+        {activeSection === 'ai-assistant' && (
+          <IslamicAssistantView
+            surahs={surahs}
+            user={user}
+            notify={notify}
+            initialPrompt={aiInitialPrompt}
+            onClearInitialPrompt={() => setAiInitialPrompt('')}
+            onNavigate={(sec) => setActiveSection(sec)}
+          />
+        )}
+
+        {activeSection === 'downloads' && (
+          <DownloadsManagerView
+            downloadedEntries={downloadedEntries}
+            downloadQueue={downloadQueue}
+            downloadSettings={downloadSettings}
+            onUpdateDownloadSettings={handleUpdateDownloadSettings}
+            onPlayDownloadedEntry={(entry) => {
+              const s = surahs.find((x) => x.id === Number(entry.surahId)) || {
+                id: entry.surahId,
+                name: entry.surahName,
+              };
+              const r = reciters.find((x) => Number(x.id) === Number(entry.reciterId)) || {
+                id: entry.reciterId,
+                name: entry.reciterName,
+                moshaf: [{ server: '' }],
+              };
+              playSurah(s, r);
+            }}
+            onPauseQueueItem={(key) => {
+              setDownloadQueue((prev) => prev.map((q) => (q.key === key ? { ...q, status: 'paused' } : q)));
+            }}
+            onResumeQueueItem={(key) => {
+              const item = downloadQueue.find((q) => q.key === key);
+              if (item) enqueueAndRunDownload({ surah: item.surah, reciter: item.reciter, url: item.url, silent: false });
+            }}
+            onCancelQueueItem={(key) => {
+              setDownloadQueue((prev) => prev.filter((q) => q.key !== key));
+            }}
+            onRetryQueueItem={(key) => {
+              const item = downloadQueue.find((q) => q.key === key);
+              if (item) enqueueAndRunDownload({ surah: item.surah, reciter: item.reciter, url: item.url, silent: false });
+            }}
+            onDeleteEntry={async (entry) => {
+              const nextMeta = await removeDownloadedEntry(entry);
+              setDownloadedEntries(nextMeta);
+              if (Number(selectedReciter?.id) === Number(entry.reciterId)) {
+                setDownloadedSurahIds((prev) => prev.filter((id) => id !== Number(entry.surahId)));
+              }
+              notify(`تم حذف سورة ${entry.surahName}`, 'success');
+            }}
+            onDeleteReciterAll={async (rec) => {
+              await handleDeleteReciterFolder(rec);
+            }}
+            onDeleteAllDownloads={async () => {
+              await clearAllOfflineDownloads();
+              setDownloadedEntries([]);
+              setDownloadedSurahIds([]);
+              notify('تم حذف جميع التنزيلات من الهاتف', 'success');
+            }}
+            onOpenBatterySettings={() => {
+              if (window.QuranAndroidSystem?.openAppBatterySettings) {
+                window.QuranAndroidSystem.openAppBatterySettings();
+              } else {
+                notify('متاح داخل تطبيق الأندرويد (APK)', 'info');
+              }
+            }}
+          />
+        )}
+
+        {activeSection === 'settings' && (
+          <SettingsView
+            themeMode={themeMode}
+            setThemeMode={setThemeMode}
+            readingFontSize={readingFontSize}
+            setReadingFontSize={setReadingFontSize}
+            readingFontFamily={readingFontFamily}
+            setReadingFontFamily={setReadingFontFamily}
+            language={language}
+            setLanguage={setLanguage}
+            prayerMethod={prayerMethod}
+            setPrayerMethod={(m) => { setPrayerMethod(m); fetchPrayerTimes(city, m, true); }}
+            notificationsEnabled={notificationsEnabled}
+            setNotificationsEnabled={setNotificationsEnabled}
+            onOpenNotificationCenter={() => setActiveSection('notifications')}
+            playbackPreference={playbackPreference}
+            onChangePreference={handleChangePreference}
+            onReplayOnboarding={() => setShowOnboarding(true)}
+            onClearCache={() => {
+              Object.keys(localStorage).forEach((k) => { if (k.startsWith('cached_surah_')) localStorage.removeItem(k); });
+              notify('تم مسح الذاكرة المؤقتة بنجاح', 'success');
+            }}
+            onExportBackup={exportBackup}
+            user={user}
+            notify={notify}
+          />
+        )}
+
+        {(activeSection === 'about' || activeSection === 'contact') && (
+          <div className="section-page">
+            <div className="card" style={{ textAlign: 'center', padding: '1.75rem 1.25rem' }}>
+              <div className="home-dev-avatar" style={{ width: '84px', height: '84px', fontSize: '1.9rem', margin: '0 auto 0.9rem' }}>HA</div>
+              <h1 style={{ color: 'var(--primary)', fontSize: '1.65rem', marginBottom: '0.25rem' }}>Hamza Amirni • حمزة اعمرني</h1>
+              <h2 style={{ fontSize: '0.96rem', color: 'var(--text-muted)', marginBottom: '1.15rem' }}>مطور ومبرمج برمجيات إسلامية • الإصدار 3.0</h2>
+              <p style={{ lineHeight: '1.8', maxWidth: '680px', margin: '0 auto 1rem', fontSize: '0.96rem' }}>
+                أنا شاب مسلم أحب التقنية وأسعى إلى توظيفها في خدمة ديني وأمتي، من خلال تطوير تطبيقات وحلول رقمية تساعد المستخدمين على قراءة القرآن الكريم والتعلم والاستفادة من المحتوى الإسلامي.
+              </p>
+              <p style={{ background: 'var(--primary-light)', padding: '0.9rem', borderRadius: '12px', fontSize: '0.92rem' }}>
+                🤲 لا تنسوني ووالدي من دعوة صالحة بظهر الغيب، أن يرحمنا الله ويغفر لنا ويجعل هذا العمل صدقة جارية لنا.
+              </p>
+              <div className="app-site-banner">
+                <div className="app-site-info">
+                  <Globe size={22} color="var(--primary)" />
+                  <strong>متاح كتطبيق أندرويد (APK) وعلى الويب</strong>
+                  <p>يمكنك استخدام التطبيق على هاتفك أو الدخول مباشرة عبر الموقع الرسمي:</p>
+                </div>
+                <button type="button" className="login-btn app-site-btn" onClick={() => openExternalUrl(APP_SITE_URL)}>
+                  <Globe size={17} /><span>qurankarimapp.netlify.app</span>
+                </button>
+              </div>
+              <div className="social-grid" style={{ marginTop: '1.5rem' }}>
+                {SOCIAL_LINKS.map((link, idx) => (
+                  <a
+                    key={idx}
+                    href={link.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="social-link"
+                    onClick={(e) => { if (isNativePlatform()) { e.preventDefault(); openExternalUrl(link.url); } }}
+                  >
+                    {link.icon} {link.name}
+                  </a>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Immersive Reading Room */}
       <AnimatePresence>
         {readingSurah && (
-          <motion.div
-            className={`reading-room-overlay theme-${readingTheme}`}
-            initial={{ opacity: 0, scale: 0.98 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.98 }}
-          >
+          <MotionDiv className={`reading-room-overlay theme-${readingTheme}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
             <div className="reading-room-header">
               <div className="rr-controls-left">
-                <button className="icon-btn-rr" onClick={() => setReadingSurah(null)} title="خروج"><X size={24} /></button>
+                <button type="button" className="icon-btn-rr" onClick={() => setReadingSurah(null)} title="خروج"><X size={22} /></button>
                 <div className="rr-title-box">
                   <h2>{readingSurah.name}</h2>
                   <div className="rr-meta-info">
-                    <span className="rr-badge">{readingSurah.revelationType === 'Meccan' ? 'مكية' : 'مدنية'}</span>
-                    <span className="rr-badge">{readingSurah.numberOfAyahs} آية</span>
-                    <span>{readingSurah.englishName}</span>
+                    <span className="rr-badge">{readingSurah.revelationType === 'Meccan' || readingSurah.makkia === 1 ? 'مكية' : 'مدنية'}</span>
+                    {readingSurah.numberOfAyahs && <span className="rr-badge">{readingSurah.numberOfAyahs} آية</span>}
+                    {readingSurah.englishName && <span>{readingSurah.englishName}</span>}
                   </div>
                 </div>
               </div>
               <div className="rr-controls-right">
+                {(pinnedMarks[readingSurah.id] || (lastRead?.surahId === readingSurah.id && lastRead.ayahNumber)) && (
+                  <button
+                    type="button"
+                    className="bookmark-jump-pill"
+                    onClick={() => {
+                      const markNum = Number(pinnedMarks[readingSurah.id] || lastRead?.ayahNumber);
+                      const target = surahText?.ayahs?.find((a) => a.numberInSurah === markNum);
+                      if (target) setActiveAyah(target);
+                      scrollToAyah(markNum);
+                      notify(`تم الانتقال مباشرة إلى الآية ${markNum} 🔖`, 'info');
+                    }}
+                    title="الانتقال الفوري لعلامة موضع القراءة"
+                  >
+                    <Bookmark size={13} fill="currentColor" />
+                    <span>موضعي: آية {pinnedMarks[readingSurah.id] || lastRead?.ayahNumber}</span>
+                  </button>
+                )}
                 <div className="rr-header-audio-player">
                   <div className="rr-audio-main-controls">
-                    <button className="rr-skip-btn" onClick={(e) => { e.stopPropagation(); audioRef.current.currentTime -= 10 }} title="رجوع 10 ثواني"><SkipBack size={18} /></button>
-                    <button 
-                      className={`rr-play-btn ${currentSurah?.id === readingSurah.id && isPlaying ? 'playing' : ''}`}
-                      onClick={(e) => { e.stopPropagation(); playSurah(readingSurah); }}
+                    <button
+                      type="button"
+                      className="rr-skip-btn"
+                      onClick={() => {
+                        if (hasNativeAudio()) window.QuranNativeAudio.seekTo(Math.max(0, audioCurrentTime - 10));
+                        else audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime - 10);
+                      }}
+                      title="تقديم للخلف 10 ثوانٍ"
                     >
-                      {currentSurah?.id === readingSurah.id && isPlaying ? <Pause size={20} /> : <Play size={20} fill="currentColor" />}
+                      <SkipForward size={16} />
                     </button>
-                    <button className="rr-skip-btn" onClick={(e) => { e.stopPropagation(); audioRef.current.currentTime += 10 }} title="تقديم 10 ثواني"><SkipForward size={18} /></button>
+                    <button type="button" className={`rr-play-btn ${currentSurah?.id === readingSurah.id && isPlaying ? 'playing' : ''}`} onClick={() => playSurah(readingSurah)}>
+                      {currentSurah?.id === readingSurah.id && isPlaying ? <Pause size={18} /> : <Play size={18} fill="currentColor" />}
+                    </button>
+                    <button
+                      type="button"
+                      className="rr-skip-btn"
+                      onClick={() => {
+                        if (hasNativeAudio()) window.QuranNativeAudio.seekTo(Math.min(audioDuration || 99999, audioCurrentTime + 10));
+                        else audioRef.current.currentTime += 10;
+                      }}
+                      title="تقديم للأمام 10 ثوانٍ"
+                    >
+                      <SkipBack size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`rr-skip-btn ${repeatSurah ? 'active-repeat' : ''}`}
+                      onClick={toggleRepeatSurah}
+                      title="تكرار السورة تلقائياً"
+                    >
+                      <Repeat size={15} />
+                    </button>
                   </div>
-                  {currentSurah?.id === readingSurah.id && (
-                    <div className="rr-audio-progress-bar-mini">
-                      <div className="rr-progress-fill" style={{ width: `${progress}%` }}></div>
-                    </div>
-                  )}
                 </div>
-
+                <button type="button" className="icon-btn-rr" onClick={() => setFontPickerOpen(true)} title="اختيار الخط القرآني">
+                  <Type size={18} />
+                </button>
+                <button type="button" className="icon-btn-rr" onClick={toggleSurahTranslation} title="إظهار/إخفاء الترجمة الفرنسية"><Languages size={18} /></button>
                 <div className="font-control">
-                  <span className="label-sm">حجم الخط</span>
-                  <input type="range" min="20" max="60" value={readingFontSize} onChange={(e) => setReadingFontSize(parseInt(e.target.value))} />
+                  <span className="label-sm">الخط</span>
+                  <input type="range" min="20" max="52" value={readingFontSize} onChange={(e) => setReadingFontSize(parseInt(e.target.value, 10))} />
                 </div>
-
                 <div className="theme-pills">
-                  {['light', 'dark', 'sepia'].map(t => (
-                    <button key={t} className={`theme-pill ${readingTheme === t ? 'active' : ''} ${t}`} onClick={() => setReadingTheme(t)} />
+                  {['light', 'dark', 'sepia'].map((th) => (
+                    <button key={th} type="button" className={`theme-pill ${readingTheme === th ? 'active' : ''} ${th}`} onClick={() => setReadingTheme(th)} />
                   ))}
                 </div>
               </div>
@@ -944,80 +2805,544 @@ function App() {
 
             <div className="reading-room-body">
               {readingLoading ? (
-                <div className="loader-full"><Loader2 className="animate-spin" size={48} /><span>جاري تجهيز المصحف...</span></div>
+                <div className="loader-full"><Loader2 className="animate-spin" size={42} /><span>جاري تجهيز المصحف...</span></div>
               ) : (
                 <div className="reading-room-layout">
                   <div className="quran-text-container-premium">
-                    <div className="quran-text-flow" style={{ fontSize: `${readingFontSize}px` }}>
+                    <div
+                      className="quran-text-flow"
+                      style={{
+                        fontSize: `${readingFontSize}px`,
+                        fontFamily: readingFontFamily,
+                        '--quran-reading-font': readingFontFamily,
+                      }}
+                    >
                       {![1, 9].includes(readingSurah.id) && <div className="basmala-premium">بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ</div>}
-                      {surahText?.ayahs.map((ayah, index) => {
+                      {surahText?.ayahs.map((ayah) => {
+                        const isPinned = Number(pinnedMarks[readingSurah.id]) === ayah.numberInSurah;
+                        const isBookmarked = isPinned || (lastRead?.ayahNumber === ayah.numberInSurah && lastRead?.surahId === readingSurah.id);
+                        const isSelected = activeAyah?.numberInSurah === ayah.numberInSurah;
+                        const isFlashing = flashAyahNum === ayah.numberInSurah;
                         return (
-                          <span
-                            key={ayah.number}
-                            className={`ayah-unit ${lastRead?.ayahNumber === ayah.numberInSurah && lastRead?.surahId === readingSurah.id ? 'active-verse' : ''}`}
-                            onClick={() => saveBookmark(ayah)}
-                          >
-                            {ayah.text} <span className="ayah-number-badge">{ayah.numberInSurah}</span>
-                          </span>
+                          <React.Fragment key={ayah.number}>
+                            <span
+                              data-ayah-num={ayah.numberInSurah}
+                              className={`ayah-unit ${isBookmarked || isSelected ? 'active-verse' : ''} ${isPinned ? 'pinned-verse' : ''} ${isFlashing ? 'jump-flash' : ''}`}
+                              onClick={() => saveBookmark(ayah)}
+                            >
+                              {isPinned && (
+                                <Bookmark
+                                  size={14}
+                                  fill="#c89b3c"
+                                  color="#c89b3c"
+                                  style={{ display: 'inline', verticalAlign: 'middle', marginLeft: '4px' }}
+                                />
+                              )}
+                              <span className="ayah-text-exact">{ayah.text}</span>{' '}
+                              <span className="ayah-number-badge">{ayah.numberInSurah}</span>
+                            </span>
+                            {showTranslation && surahTranslation?.[ayah.numberInSurah] && (
+                              <div className="ayah-translation-inline">{surahTranslation[ayah.numberInSurah]}</div>
+                            )}
+                          </React.Fragment>
                         );
                       })}
                     </div>
                   </div>
 
+                  <div className="rr-surah-nav">
+                    <button
+                      type="button"
+                      className="setting-action-pill"
+                      disabled={readingSurah.id <= 1}
+                      onClick={() => {
+                        const prev = surahs.find((s) => s.id === readingSurah.id - 1);
+                        if (prev) openReadingMode(prev);
+                      }}
+                    >
+                      السورة السابقة
+                    </button>
+                    <button
+                      type="button"
+                      className="setting-action-pill"
+                      disabled={readingSurah.id >= 114}
+                      onClick={() => {
+                        const next = surahs.find((s) => s.id === readingSurah.id + 1);
+                        if (next) openReadingMode(next);
+                      }}
+                    >
+                      السورة التالية
+                    </button>
+                  </div>
+
                   <AnimatePresence>
-                    {selectedTafsir && (
-                      <motion.div initial={{ x: 400 }} animate={{ x: 0 }} exit={{ x: 400 }} className="tafsir-side-panel">
-                        <div className="ts-header">
-                          <h3>تفسير الميسر</h3>
-                          <button onClick={() => setSelectedTafsir(null)}><X size={20} /></button>
-                        </div>
-                        <div className="ts-content">
-                          <p className="ts-ayah-text">{selectedTafsir.arabic_text}</p>
-                          <div className="ts-divider" />
-                          <p className="ts-translation"><strong>التفسير:</strong> {selectedTafsir.translation}</p>
-                        </div>
-                      </motion.div>
+                    {fontPickerOpen && (
+                      <MotionDiv
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="tafsir-modal-overlay"
+                        onClick={() => setFontPickerOpen(false)}
+                      >
+                        <MotionDiv
+                          initial={{ y: 40, opacity: 0, scale: 0.98 }}
+                          animate={{ y: 0, opacity: 1, scale: 1 }}
+                          exit={{ y: 40, opacity: 0, scale: 0.98 }}
+                          transition={{ duration: 0.22 }}
+                          className="tafsir-modal-sheet"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="ts-header">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                              <Type size={19} />
+                              <h3 style={{ margin: 0 }}>اختيار خط المصحف الكريم</h3>
+                            </div>
+                            <button type="button" aria-label="إغلاق" onClick={() => setFontPickerOpen(false)}>
+                              <X size={21} />
+                            </button>
+                          </div>
+                          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '0 0 0.7rem' }}>
+                            جميع الخطوط مدمجة وتدعم رسم المصحف وعلامات الوقف والتشكيل الكامل بدقة بدون إنترنت:
+                          </p>
+                          <div className="font-choice-stack">
+                            {QURAN_FONTS.map((f) => {
+                              const active = readingFontFamily === f.id;
+                              return (
+                                <button
+                                  key={f.id}
+                                  type="button"
+                                  className={`font-choice-card ${active ? 'active' : ''}`}
+                                  onClick={() => {
+                                    setReadingFontFamily(f.id);
+                                    notify(`تم اعتماد ${f.name} ✓`, 'success');
+                                    setFontPickerOpen(false);
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                                    <span className="font-choice-name">{f.name}</span>
+                                    {active && <Check size={16} color="var(--primary)" />}
+                                  </div>
+                                  <small style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>{f.desc}</small>
+                                  <span
+                                    className="font-choice-sample"
+                                    style={{ fontFamily: f.id, fontSize: '1.25rem', lineHeight: 2.1, marginTop: '0.2rem' }}
+                                  >
+                                    بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ ۝ قُلْ هُوَ اللَّهُ أَحَدٌ
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </MotionDiv>
+                      </MotionDiv>
+                    )}
+                  </AnimatePresence>
+
+                  <AnimatePresence>
+                    {tafsirModalOpen && (
+                      <MotionDiv
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="tafsir-modal-overlay"
+                        onClick={() => {
+                          setTafsirModalOpen(false);
+                          setSelectedTafsir(null);
+                        }}
+                      >
+                        <MotionDiv
+                          initial={{ y: 40, opacity: 0, scale: 0.98 }}
+                          animate={{ y: 0, opacity: 1, scale: 1 }}
+                          exit={{ y: 40, opacity: 0, scale: 0.98 }}
+                          transition={{ duration: 0.22 }}
+                          className="tafsir-modal-sheet"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="ts-header">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                              <BookText size={19} />
+                              <h3 style={{ margin: 0 }}>
+                                التفسير الميسر • آية {activeAyah?.numberInSurah || ''}
+                              </h3>
+                            </div>
+                            <button
+                              type="button"
+                              aria-label="إغلاق التفسير"
+                              onClick={() => {
+                                setTafsirModalOpen(false);
+                                setSelectedTafsir(null);
+                              }}
+                            >
+                              <X size={21} />
+                            </button>
+                          </div>
+
+                          {tafsirLoading ? (
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', padding: '1.8rem 0' }}>
+                              <Loader2 className="animate-spin" size={24} color="var(--primary)" />
+                              <span>جاري تحميل التفسير...</span>
+                            </div>
+                          ) : selectedTafsir ? (
+                            <>
+                              <div className="ts-content">
+                                <p className="ts-ayah-text">{selectedTafsir.arabic_text}</p>
+                                <div className="ts-divider" />
+                                <p className="ts-translation">
+                                  <strong>التفسير:</strong> {selectedTafsir.translation}
+                                </p>
+                              </div>
+                              <div className="tafsir-modal-actions">
+                                <button
+                                  type="button"
+                                  className="setting-action-pill"
+                                  onClick={async () => {
+                                    const txt = `${selectedTafsir.arabic_text}\n\nالتفسير الميسر: ${selectedTafsir.translation}`;
+                                    const ok = await copyTextSafely(txt);
+                                    if (ok) notify('تم نسخ الآية والتفسير ✓', 'success');
+                                  }}
+                                >
+                                  <Copy size={15} />
+                                  <span>نسخ</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="setting-action-pill"
+                                  onClick={() =>
+                                    shareTextContent({
+                                      title: `تفسير ${readingSurah.name} • آية ${activeAyah?.numberInSurah || ''}`,
+                                      text: `${selectedTafsir.arabic_text}\n\nالتفسير الميسر:\n${selectedTafsir.translation}`,
+                                    })
+                                  }
+                                >
+                                  <Share2 size={15} />
+                                  <span>مشاركة</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="login-btn"
+                                  style={{ marginRight: 'auto' }}
+                                  onClick={() => {
+                                    setTafsirModalOpen(false);
+                                    setSelectedTafsir(null);
+                                  }}
+                                >
+                                  إغلاق
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <div className="ts-content" style={{ textAlign: 'center', padding: '0.8rem 0' }}>
+                              {activeAyah?.text && <p className="ts-ayah-text">{activeAyah.text}</p>}
+                              <p className="ts-translation" style={{ color: 'var(--text-muted)' }}>
+                                {tafsirModalError || 'تعذّر عرض التفسير حالياً.'}
+                              </p>
+                              <div className="tafsir-modal-actions" style={{ justifyContent: 'center' }}>
+                                <button
+                                  type="button"
+                                  className="login-btn"
+                                  onClick={() => readingSurah && activeAyah && fetchTafsir(readingSurah.id, activeAyah.numberInSurah, false)}
+                                >
+                                  إعادة المحاولة
+                                </button>
+                                <button
+                                  type="button"
+                                  className="setting-action-pill"
+                                  onClick={() => {
+                                    setTafsirModalOpen(false);
+                                    setSelectedTafsir(null);
+                                  }}
+                                >
+                                  إغلاق
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </MotionDiv>
+                      </MotionDiv>
                     )}
                   </AnimatePresence>
                 </div>
               )}
             </div>
-          </motion.div>
+
+            {activeAyah && (
+              <div className="ayah-toolbar">
+                <div className="ayah-toolbar-label">آية {activeAyah.numberInSurah}</div>
+                <div className="ayah-toolbar-actions">
+                  <button type="button" onClick={() => navigateActiveAyah(-1)} title="السابقة"><ChevronRight size={17} /></button>
+                  <button type="button" onClick={() => navigateActiveAyah(1)} title="التالية"><ChevronLeft size={17} /></button>
+                  <button
+                    type="button"
+                    className={playingAyahKey === `${readingSurah.id}:${activeAyah.numberInSurah}` ? 'active' : ''}
+                    onClick={() => playAyahAudio(readingSurah.id, activeAyah.numberInSurah)}
+                    title="استماع للآية"
+                  >
+                    <Volume2 size={17} />
+                  </button>
+                  <button
+                    type="button"
+                    className={Number(pinnedMarks[readingSurah.id]) === activeAyah.numberInSurah ? 'active' : ''}
+                    onClick={() => togglePinReadingMark(readingSurah, activeAyah)}
+                    title="حفظ علامة موضع القراءة"
+                  >
+                    <Bookmark
+                      size={17}
+                      fill={Number(pinnedMarks[readingSurah.id]) === activeAyah.numberInSurah ? 'currentColor' : 'none'}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    className={repeatAyah ? 'active' : ''}
+                    onClick={() => {
+                      const next = !repeatAyah;
+                      setRepeatAyah(next);
+                      repeatAyahRef.current = next;
+                      ayahAudioRef.current.loop = next;
+                      if (next) {
+                        const key = `${readingSurah.id}:${activeAyah.numberInSurah}`;
+                        if (playingAyahKey !== key || ayahAudioRef.current.paused) {
+                          playAyahAudio(readingSurah.id, activeAyah.numberInSurah, true);
+                        } else {
+                          notify('تكرار الآية للحفظ مفعّل 🔁', 'success');
+                        }
+                      } else {
+                        notify('تم إيقاف تكرار الآية', 'info');
+                      }
+                    }}
+                    title="تكرار الآية للحفظ"
+                  >
+                    <Repeat size={17} />
+                  </button>
+                  <button type="button" className={isActiveAyahFav ? 'active' : ''} onClick={() => toggleFavoriteAyah(readingSurah, activeAyah)} title="مفضلة">
+                    <Heart size={17} fill={isActiveAyahFav ? '#ef4444' : 'none'} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await copyTextSafely(`${activeAyah.text} (${readingSurah.name}: ${activeAyah.numberInSurah})`);
+                      notify(ok ? 'تم نسخ الآية بنجاح ✓' : 'تعذر نسخ الآية', ok ? 'success' : 'error');
+                    }}
+                    title="نسخ"
+                  >
+                    <Copy size={17} />
+                  </button>
+                  <button type="button" onClick={() => shareVerseAsImage(readingSurah.name, activeAyah.numberInSurah, activeAyah.text)} title="مشاركة كصورة"><ImageIcon size={17} /></button>
+                  <button
+                    type="button"
+                    className={tafsirModalOpen ? 'active' : ''}
+                    onClick={() => fetchTafsir(readingSurah.id, activeAyah.numberInSurah, false)}
+                    title="التفسير الميسر"
+                  >
+                    <BookText size={17} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </MotionDiv>
         )}
       </AnimatePresence>
 
+      {/* Mini Floating Audio Player */}
       <AnimatePresence>
         {currentSurah && (
-          <motion.div className="player-bar" initial={{ y: 100 }} animate={{ y: 0 }}>
-            <div className="player-info"><strong>{currentSurah.name}</strong><br /><small>{selectedReciter?.name}</small></div>
-            <button className="play-pause-btn" onClick={() => isPlaying ? audioRef.current.pause() : audioRef.current.play()}>{isPlaying ? <Pause size={24} /> : <Play size={24} />}</button>
-            <div className="progress-container"><div className="progress-bar" onClick={(e) => { const rect = e.target.getBoundingClientRect(); audioRef.current.currentTime = ((e.clientX - rect.left) / rect.width) * audioRef.current.duration; }}><div className="progress-fill" style={{ width: `${progress}%` }}></div></div></div>
-          </motion.div>
+          <MotionDiv className="player-bar" initial={{ y: 80 }} animate={{ y: 0 }} exit={{ y: 80 }}>
+            <div className="player-info" onClick={() => setFullPlayerOpen(true)} style={{ cursor: 'pointer' }}>
+              <strong>{currentSurah.name}</strong>
+              {playingOffline && <span className="offline-badge-mini" style={{ display: 'inline-flex', marginRight: '0.4rem' }}>بدون إنترنت</span>}
+              <br />
+              <small>{selectedReciter?.name}</small>
+            </div>
+            <div className="player-controls" style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+              <button
+                type="button"
+                className={`action-btn ${repeatSurah ? 'downloaded' : ''}`}
+                onClick={toggleRepeatSurah}
+                title="تكرار السورة"
+              >
+                <Repeat size={16} />
+              </button>
+              <button type="button" className="action-btn" onClick={() => setFullPlayerOpen(true)} title="المشغل الكامل"><Maximize2 size={16} /></button>
+              <button
+                type="button"
+                className="play-pause-btn"
+                onClick={() => {
+                  if (hasNativeAudio()) {
+                    if (isPlaying) window.QuranNativeAudio.pause();
+                    else window.QuranNativeAudio.resume();
+                    setIsPlaying(!isPlaying);
+                  } else {
+                    if (isPlaying) audioRef.current.pause();
+                    else audioRef.current.play().catch(() => {});
+                  }
+                }}
+              >
+                {isPlaying ? <Pause size={20} /> : <Play size={20} />}
+              </button>
+            </div>
+            <div className="progress-container">
+              <div
+                className="progress-bar"
+                onClick={(e) => {
+                  const totalDur = hasNativeAudio() ? audioDuration : audioRef.current.duration;
+                  if (!totalDur) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                  const targetSec = ratio * totalDur;
+                  if (hasNativeAudio()) window.QuranNativeAudio.seekTo(targetSec);
+                  else audioRef.current.currentTime = targetSec;
+                }}
+              >
+                <div className="progress-fill" style={{ width: `${progress}%` }} />
+              </div>
+            </div>
+          </MotionDiv>
         )}
       </AnimatePresence>
 
-      <footer>
-        <div className="dev-info"><h3>بإشراف المطور حمزة اعمرني</h3><p>Hamza Amirni - Software Developer</p></div>
-        <div className="social-grid">
-          {SOCIAL_LINKS.map((link, idx) => (
-            <a key={idx} href={link.url} target="_blank" rel="noreferrer" className="social-link">{link.icon} {link.name}</a>
-          ))}
-        </div>
-      </footer>
+      <AudioPlayerModal
+        open={fullPlayerOpen}
+        onClose={() => setFullPlayerOpen(false)}
+        currentSurah={currentSurah}
+        reciterName={selectedReciter?.name}
+        isPlaying={isPlaying}
+        playingOffline={playingOffline}
+        progress={progress}
+        currentTime={audioCurrentTime}
+        duration={audioDuration}
+        playbackRate={playbackRate}
+        volume={volume}
+        repeatSurah={repeatSurah}
+        continuousPlay={continuousPlay}
+        onTogglePlay={() => {
+          if (hasNativeAudio()) {
+            if (isPlaying) window.QuranNativeAudio.pause();
+            else window.QuranNativeAudio.resume();
+            setIsPlaying(!isPlaying);
+          } else {
+            if (isPlaying) audioRef.current.pause();
+            else audioRef.current.play().catch(() => {});
+          }
+        }}
+        onStop={() => {
+          if (hasNativeAudio()) {
+            window.QuranNativeAudio.stop();
+          } else {
+            audioRef.current.pause();
+            audioRef.current.currentTime = 0;
+          }
+          setIsPlaying(false);
+          setFullPlayerOpen(false);
+          setCurrentSurah(null);
+        }}
+        onSeek={(sec) => {
+          if (hasNativeAudio()) window.QuranNativeAudio.seekTo(sec);
+          else audioRef.current.currentTime = sec;
+        }}
+        onPrevSurah={() => {
+          const prev = surahs.find((s) => s.id === (currentSurah?.id || 2) - 1);
+          if (prev) playSurah(prev);
+        }}
+        onNextSurah={() => {
+          const next = surahs.find((s) => s.id === (currentSurah?.id || 1) + 1);
+          if (next) playSurah(next);
+        }}
+        onChangeRate={(rate) => {
+          setPlaybackRate(rate);
+          if (hasNativeAudio()) window.QuranNativeAudio.setRate(rate);
+          else audioRef.current.playbackRate = rate;
+        }}
+        onChangeVolume={(vol) => {
+          setVolume(vol);
+          if (hasNativeAudio()) window.QuranNativeAudio.setVolume(vol);
+          else audioRef.current.volume = vol;
+        }}
+        onToggleRepeat={toggleRepeatSurah}
+        onToggleContinuous={() => setContinuousPlay((prev) => !prev)}
+      />
+
+      {/* Right-Side Floating Action Button for AI Islamic Assistant */}
+      {activeSection !== 'ai-assistant' && !readingSurah && !showLaunchSplash && (
+        <button
+          type="button"
+          className={`ai-floating-fab ${currentSurah ? 'with-player' : ''}`}
+          onClick={() => setActiveSection('ai-assistant')}
+          aria-label="المساعد الإسلامي الذكي"
+          title="المساعد الإسلامي الذكي"
+        >
+          <Bot size={24} />
+          <span className="ai-fab-badge">AI</span>
+        </button>
+      )}
+
+      <BottomNav activeSection={activeSection} onSelect={(sec) => setActiveSection(sec)} onOpenMore={() => setDrawerOpen(true)} />
+
+      <AnimatePresence>
+        {locationPromptOpen && (
+          <MotionDiv
+            className="reciter-picker-overlay"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+          >
+            <MotionDiv
+              className="reciter-picker-sheet update-modal-sheet"
+              initial={{ y: 40, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 40, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="update-modal-badge">
+                <MapPin size={24} />
+              </div>
+              <h3>تحديد موقعك لمواقيت الصلاة</h3>
+              <p className="update-notes-text">
+                يحتاج التطبيق إلى صلاحية الموقع الجغرافي لتحديد مدينتك وضبط مواقيت الصلاة واتجاه القبلة بدقة تلقائياً.
+              </p>
+              <div className="update-modal-actions">
+                <button
+                  type="button"
+                  className="login-btn w-full"
+                  style={{ justifyContent: 'center' }}
+                  onClick={() => {
+                    try { localStorage.setItem('location_prompted_v1', '1'); } catch { /* ignore */ }
+                    setLocationPromptOpen(false);
+                    detectLocation();
+                  }}
+                >
+                  <MapPin size={18} />
+                  <span>السماح وتحديد موقعي الآن</span>
+                </button>
+                <button
+                  type="button"
+                  className="setting-secondary-btn"
+                  onClick={() => {
+                    try { localStorage.setItem('location_prompted_v1', '1'); } catch { /* ignore */ }
+                    setLocationPromptOpen(false);
+                  }}
+                >
+                  لاحقاً (اختيار المدينة يدوياً)
+                </button>
+              </div>
+            </MotionDiv>
+          </MotionDiv>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {notification && (
-          <motion.div
-            initial={{ opacity: 0, y: 50, x: '-50%' }}
+          <MotionDiv
+            initial={{ opacity: 0, y: 30, x: '-50%' }}
             animate={{ opacity: 1, y: 0, x: '-50%' }}
-            exit={{ opacity: 0, y: 50, x: '-50%' }}
+            exit={{ opacity: 0, y: 30, x: '-50%' }}
             className={`notification-toast ${notification.type}`}
           >
             {notification.msg}
-          </motion.div>
+          </MotionDiv>
         )}
       </AnimatePresence>
-    </div>
+        </div>
+      ) : null}
+    </>
   );
 }
 

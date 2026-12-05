@@ -1,0 +1,257 @@
+package com.hamzaamirni.qurankarim;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.provider.Settings;
+import android.view.View;
+import android.view.ViewParent;
+import android.webkit.JavascriptInterface;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import java.util.Locale;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+
+    private View insetsTarget;
+    private QuranAudioService.AudioEventListener audioEventListener;
+    private QuranDownloadService.DownloadEventListener downloadEventListener;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            ViewParent parent = getBridge().getWebView().getParent();
+            insetsTarget = (parent instanceof View) ? (View) parent : getBridge().getWebView();
+
+            ViewCompat.setOnApplyWindowInsetsListener(insetsTarget, (view, windowInsets) -> {
+                Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars()
+                        | WindowInsetsCompat.Type.displayCutout()
+                        | WindowInsetsCompat.Type.ime()
+                );
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return WindowInsetsCompat.CONSUMED;
+            });
+            ViewCompat.requestApplyInsets(insetsTarget);
+
+            getBridge().getWebView().addJavascriptInterface(new Object() {
+                @JavascriptInterface
+                public void setDark(final boolean isDark) {
+                    runOnUiThread(() -> applySystemBarTheme(isDark));
+                }
+
+                @JavascriptInterface
+                public void openNotificationSettings() {
+                    runOnUiThread(() -> {
+                        try {
+                            Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                            startActivity(intent);
+                        } catch (Exception e) {
+                            openAppDetails();
+                        }
+                    });
+                }
+
+                @JavascriptInterface
+                public void openAppBatterySettings() {
+                    runOnUiThread(() -> openAppDetails());
+                }
+
+                @JavascriptInterface
+                public void openXiaomiAutoStart() {
+                    runOnUiThread(() -> {
+                        try {
+                            Intent intent = new Intent();
+                            intent.setComponent(new ComponentName(
+                                "com.miui.securitycenter",
+                                "com.miui.permcenter.autostart.AutoStartManagementActivity"
+                            ));
+                            startActivity(intent);
+                        } catch (Exception e) {
+                            openAppDetails();
+                        }
+                    });
+                }
+
+                @JavascriptInterface
+                public boolean isXiaomiDevice() {
+                    String mfg = Build.MANUFACTURER != null ? Build.MANUFACTURER.toLowerCase() : "";
+                    return mfg.contains("xiaomi") || mfg.contains("redmi") || mfg.contains("poco");
+                }
+
+                @JavascriptInterface
+                public void triggerLightVibration() {
+                    runOnUiThread(() -> {
+                        try {
+                            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                            if (am != null && am.getRingerMode() == AudioManager.RINGER_MODE_SILENT) {
+                                return;
+                            }
+                            Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                            if (v != null && v.hasVibrator()) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                    v.vibrate(VibrationEffect.createOneShot(110, VibrationEffect.DEFAULT_AMPLITUDE));
+                                } else {
+                                    v.vibrate(110);
+                                }
+                            }
+                        } catch (Exception ignored) {}
+                    });
+                }
+            }, "QuranAndroidSystem");
+
+            audioEventListener = (type, currentSec, durationSec, isPlaying) -> runOnUiThread(() -> {
+                if (getBridge() == null || getBridge().getWebView() == null) return;
+                String js = String.format(
+                    Locale.US,
+                    "window.__onQuranNativeAudioEvent && window.__onQuranNativeAudioEvent({type:'%s',currentTime:%.3f,duration:%.3f,isPlaying:%s});",
+                    type, currentSec, durationSec, isPlaying ? "true" : "false"
+                );
+                getBridge().getWebView().evaluateJavascript(js, null);
+            });
+            QuranAudioService.setEventListener(audioEventListener);
+
+            getBridge().getWebView().addJavascriptInterface(new Object() {
+                @JavascriptInterface
+                public void play(String url, String title, String artist, boolean offline, double rate, double volume, boolean loop) {
+                    Intent i = new Intent(MainActivity.this, QuranAudioService.class);
+                    i.setAction(QuranAudioService.ACTION_PLAY_URL);
+                    i.putExtra("url", url);
+                    i.putExtra("title", title);
+                    i.putExtra("artist", artist);
+                    i.putExtra("offline", offline);
+                    i.putExtra("rate", (float) rate);
+                    i.putExtra("volume", (float) volume);
+                    i.putExtra("loop", loop);
+                    ContextCompat.startForegroundService(MainActivity.this, i);
+                }
+
+                @JavascriptInterface
+                public void pause() {
+                    startService(new Intent(MainActivity.this, QuranAudioService.class).setAction(QuranAudioService.ACTION_PAUSE));
+                }
+
+                @JavascriptInterface
+                public void resume() {
+                    startService(new Intent(MainActivity.this, QuranAudioService.class).setAction(QuranAudioService.ACTION_RESUME));
+                }
+
+                @JavascriptInterface
+                public void stop() {
+                    startService(new Intent(MainActivity.this, QuranAudioService.class).setAction(QuranAudioService.ACTION_STOP));
+                }
+
+                @JavascriptInterface
+                public void seekTo(double sec) {
+                    Intent i = new Intent(MainActivity.this, QuranAudioService.class).setAction(QuranAudioService.ACTION_SEEK);
+                    i.putExtra("sec", sec);
+                    startService(i);
+                }
+
+                @JavascriptInterface
+                public void setRate(double rate) {
+                    Intent i = new Intent(MainActivity.this, QuranAudioService.class).setAction(QuranAudioService.ACTION_SET_RATE);
+                    i.putExtra("rate", (float) rate);
+                    startService(i);
+                }
+
+                @JavascriptInterface
+                public void setVolume(double volume) {
+                    Intent i = new Intent(MainActivity.this, QuranAudioService.class).setAction(QuranAudioService.ACTION_SET_VOLUME);
+                    i.putExtra("volume", (float) volume);
+                    startService(i);
+                }
+
+                @JavascriptInterface
+                public void setLoop(boolean loop) {
+                    Intent i = new Intent(MainActivity.this, QuranAudioService.class).setAction(QuranAudioService.ACTION_SET_LOOP);
+                    i.putExtra("loop", loop);
+                    startService(i);
+                }
+            }, "QuranNativeAudio");
+
+            downloadEventListener = jsonPayload -> runOnUiThread(() -> {
+                if (getBridge() == null || getBridge().getWebView() == null) return;
+                String js = "window.__onQuranDownloadEvent && window.__onQuranDownloadEvent(" + jsonPayload + ");";
+                getBridge().getWebView().evaluateJavascript(js, null);
+            });
+            QuranDownloadService.setEventListener(downloadEventListener);
+
+            getBridge().getWebView().addJavascriptInterface(new Object() {
+                @JavascriptInterface
+                public void startBatch(String itemsJson) {
+                    Intent i = new Intent(MainActivity.this, QuranDownloadService.class);
+                    i.setAction(QuranDownloadService.ACTION_START_BATCH);
+                    i.putExtra("items", itemsJson);
+                    ContextCompat.startForegroundService(MainActivity.this, i);
+                }
+
+                @JavascriptInterface
+                public void pause() {
+                    startService(new Intent(MainActivity.this, QuranDownloadService.class).setAction(QuranDownloadService.ACTION_PAUSE));
+                }
+
+                @JavascriptInterface
+                public void cancel() {
+                    startService(new Intent(MainActivity.this, QuranDownloadService.class).setAction(QuranDownloadService.ACTION_CANCEL));
+                }
+
+                @JavascriptInterface
+                public String getStatusSnapshot() {
+                    return QuranDownloadService.getLastStateSnapshot();
+                }
+            }, "QuranNativeDownloader");
+        }
+
+        // Paint initial cold-start surface emerald so dark mode never flashes a black frame before WebView loads
+        int emeraldLaunch = Color.parseColor("#065f46");
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().setBackgroundColor(emeraldLaunch);
+        }
+        if (insetsTarget != null) {
+            insetsTarget.setBackgroundColor(emeraldLaunch);
+        }
+        getWindow().getDecorView().setBackgroundColor(emeraldLaunch);
+        WindowInsetsControllerCompat initCtrl = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        initCtrl.setAppearanceLightStatusBars(false);
+        initCtrl.setAppearanceLightNavigationBars(false);
+    }
+
+    private void openAppDetails() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            intent.setData(Uri.fromParts("package", getPackageName(), null));
+            startActivity(intent);
+        } catch (Exception ignored) {}
+    }
+
+    private void applySystemBarTheme(boolean isDark) {
+        int bgColor = isDark ? Color.parseColor("#07130f") : Color.parseColor("#f7fbf9");
+        if (insetsTarget != null) {
+            insetsTarget.setBackgroundColor(bgColor);
+        }
+        View decorView = getWindow().getDecorView();
+        decorView.setBackgroundColor(bgColor);
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), decorView);
+        controller.setAppearanceLightStatusBars(!isDark);
+        controller.setAppearanceLightNavigationBars(!isDark);
+    }
+}

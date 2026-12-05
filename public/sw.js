@@ -1,26 +1,28 @@
-const CACHE_NAME = 'quran-cache-v1';
+const CACHE_NAME = 'quran-cache-v2';
 
-// We only cache the root and essential static assets.
-// On desktop, the "white page" is often due to the Service Worker intercepting 
-// requests for compiled assets (which have hashes in their names) but not finding them.
-const urlsToCache = [
-  '/',
-  '/index.html',
-  '/favicon.png'
-];
-
-self.addEventListener('install', event => {
+self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
-self.addEventListener('activate', event => {
-  event.waitUntil(clients.claim());
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
 });
 
-self.addEventListener('fetch', event => {
-  // Strategy: Network first, then cache for PWA stability.
-  // This prevents the "White Page" issue when assets change on deploy.
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
   event.respondWith(
-    fetch(event.request).catch(() => caches.match(event.request))
+    fetch(event.request)
+      .then((res) => {
+        if (res && res.ok && new URL(event.request.url).origin === self.location.origin) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request))
   );
 });

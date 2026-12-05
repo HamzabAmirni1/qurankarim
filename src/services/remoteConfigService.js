@@ -1,0 +1,354 @@
+import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
+import { supabase } from '../supabase';
+import {
+  ACTION_TYPE_OPEN_SNOOZE,
+  ensureNotificationChannelsAndActions,
+  getChannelIdForPrefs,
+  loadNotificationPrefs,
+} from '../notifications/notificationEngine';
+
+export const CURRENT_APK_VERSION_CODE = 5;
+export const CURRENT_APK_VERSION_NAME = '3.2';
+export const ADMIN_EMAIL = 'hamzaamirni451@gmail.com';
+export const DEFAULT_APPS_UPDATE_URL = 'https://hamzaamirni.netlify.app/#apps';
+const REMOTE_CONFIG_URL = 'https://qurankarimapp.netlify.app/app-config.json';
+const SEEN_BROADCASTS_KEY = 'quran_seen_broadcasts_v1';
+const NOTIFIED_BROADCASTS_KEY = 'quran_notified_broadcasts_v1';
+const NOTIFIED_VERSION_KEY = 'quran_notified_update_ver_v1';
+
+export function getOrCreateClientId() {
+  try {
+    let cid = localStorage.getItem('quran_client_id');
+    if (!cid) {
+      cid = `qk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      localStorage.setItem('quran_client_id', cid);
+    }
+    return cid;
+  } catch {
+    return 'mobile-user';
+  }
+}
+
+export const SUPABASE_BROADCAST_SQL = `create table if not exists public.app_broadcasts (
+  id uuid default gen_random_uuid() primary key,
+  title text not null,
+  body text not null,
+  kind text default 'broadcast',
+  version_code integer default 5,
+  version_name text default '3.2',
+  apk_url text default 'https://hamzaamirni.netlify.app/#apps',
+  force_update boolean default false,
+  target_section text default 'home',
+  target_email text,
+  target_client_id text,
+  target_label text,
+  active boolean default true,
+  created_at timestamptz default now()
+);
+alter table public.app_broadcasts add column if not exists target_email text;
+alter table public.app_broadcasts add column if not exists target_client_id text;
+alter table public.app_broadcasts add column if not exists target_label text;
+alter table public.app_broadcasts enable row level security;
+drop policy if exists "Anyone can read active broadcasts" on public.app_broadcasts;
+create policy "Anyone can read active broadcasts" on public.app_broadcasts for select using (active = true);
+drop policy if exists "Admin insert broadcasts" on public.app_broadcasts;
+create policy "Admin insert broadcasts" on public.app_broadcasts for insert with check (auth.jwt() ->> 'email' = '${ADMIN_EMAIL}');
+drop policy if exists "Admin update broadcasts" on public.app_broadcasts;
+create policy "Admin update broadcasts" on public.app_broadcasts for update using (auth.jwt() ->> 'email' = '${ADMIN_EMAIL}');
+drop policy if exists "Admin delete broadcasts" on public.app_broadcasts;
+create policy "Admin delete broadcasts" on public.app_broadcasts for delete using (auth.jwt() ->> 'email' = '${ADMIN_EMAIL}');
+
+create table if not exists public.app_users (
+  client_id text primary key,
+  user_id uuid,
+  email text,
+  full_name text,
+  city text,
+  app_version text,
+  last_seen timestamptz default now(),
+  created_at timestamptz default now()
+);
+alter table public.app_users enable row level security;
+drop policy if exists "Users can register presence" on public.app_users;
+create policy "Users can register presence" on public.app_users for insert with check (true);
+drop policy if exists "Users can update presence" on public.app_users;
+create policy "Users can update presence" on public.app_users for update using (true);
+drop policy if exists "Admin read app users" on public.app_users;
+create policy "Admin read app users" on public.app_users for select using (auth.jwt() ->> 'email' = '${ADMIN_EMAIL}');`;
+
+function getStoredIdList(key) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+function addStoredId(key, id) {
+  if (!id) return;
+  const list = getStoredIdList(key);
+  if (!list.includes(id)) {
+    try {
+      localStorage.setItem(key, JSON.stringify([id, ...list].slice(0, 60)));
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function markBroadcastSeen(id) {
+  addStoredId(SEEN_BROADCASTS_KEY, id);
+}
+
+function wasBroadcastNotified(id) {
+  return getStoredIdList(NOTIFIED_BROADCASTS_KEY).includes(id);
+}
+
+function markBroadcastNotified(id) {
+  addStoredId(NOTIFIED_BROADCASTS_KEY, id);
+}
+
+async function fireImmediateSystemNotification({ title, body, section = 'home', tagId = 950001 }) {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    const prefs = loadNotificationPrefs();
+    await ensureNotificationChannelsAndActions(prefs);
+    const channelId = getChannelIdForPrefs('quran', prefs);
+    const sound = !prefs.soundEnabled || prefs.soundChoice === 'silent' ? undefined : `${prefs.soundChoice}.wav`;
+
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: tagId,
+          title,
+          body,
+          largeBody: body,
+          summaryText: 'إشعار تطبيق القرآن الكريم',
+          channelId,
+          smallIcon: 'ic_stat_quran',
+          iconColor: '#047857',
+          actionTypeId: ACTION_TYPE_OPEN_SNOOZE,
+          foreground: true,
+          isExactNotification: true,
+          ...(sound ? { sound } : {}),
+          extra: { section, title, body },
+          schedule: { at: new Date(Date.now() + 1200), allowWhileIdle: true },
+        },
+      ],
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function trackAppUserPresence({ user = null, city = '' } = {}) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  const clientId = getOrCreateClientId();
+  const payload = {
+    client_id: clientId,
+    user_id: user?.id || null,
+    email: user?.email || null,
+    full_name: user?.user_metadata?.full_name || user?.user_metadata?.name || null,
+    city: city || null,
+    app_version: CURRENT_APK_VERSION_NAME,
+    last_seen: new Date().toISOString(),
+  };
+
+  try {
+    await supabase.from('app_users').upsert(payload, { onConflict: 'client_id' });
+  } catch {
+    // Table may not exist yet in Supabase; fail silently without blocking offline/startup
+  }
+}
+
+export async function fetchAdminUsersStats() {
+  const { data, count, error } = await supabase
+    .from('app_users')
+    .select('*', { count: 'exact' })
+    .order('last_seen', { ascending: false })
+    .limit(100);
+
+  if (error) throw error;
+  const list = Array.isArray(data) ? data : [];
+  const todayPrefix = new Date().toISOString().slice(0, 10);
+  const signedInCount = list.filter((u) => Boolean(u.email)).length;
+  const todayActiveCount = list.filter((u) => String(u.last_seen || '').startsWith(todayPrefix)).length;
+
+  return {
+    totalCount: typeof count === 'number' ? count : list.length,
+    signedInCount,
+    todayActiveCount,
+    users: list,
+  };
+}
+
+function matchesTargetAudience(row, userEmail, clientId) {
+  const tEmail = row.target_email ? String(row.target_email).trim().toLowerCase() : '';
+  const tClient = row.target_client_id ? String(row.target_client_id).trim() : '';
+  if (!tEmail && !tClient) return true; // Global broadcast
+  if (tEmail && userEmail && tEmail === userEmail) return true;
+  if (tClient && clientId && tClient === clientId) return true;
+  return false;
+}
+
+export async function checkRemoteUpdatesAndBroadcasts({ user = null } = {}) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { updateInfo: null, announcement: null };
+  }
+
+  let updateInfo = null;
+  let announcement = null;
+  const seenIds = getStoredIdList(SEEN_BROADCASTS_KEY);
+  const userEmail = user?.email ? user.email.trim().toLowerCase() : '';
+  const clientId = getOrCreateClientId();
+
+  // 1. Check Supabase `app_broadcasts` table (supports global + targeted user notifications)
+  try {
+    const { data, error } = await supabase
+      .from('app_broadcasts')
+      .select('*')
+      .eq('active', true)
+      .order('created_at', { ascending: false })
+      .limit(15);
+
+    if (!error && Array.isArray(data) && data.length > 0) {
+      for (const row of data) {
+        if (!matchesTargetAudience(row, userEmail, clientId)) continue;
+
+        if (row.kind === 'update' && Number(row.version_code || 0) > CURRENT_APK_VERSION_CODE && !updateInfo) {
+          updateInfo = {
+            versionCode: Number(row.version_code),
+            versionName: row.version_name || 'جديد',
+            releaseNotes: row.body || '',
+            title: row.title || 'يتوفر تحديث جديد لتطبيق القرآن الكريم',
+            apkDownloadUrl: row.apk_url || DEFAULT_APPS_UPDATE_URL,
+            forceUpdate: Boolean(row.force_update),
+          };
+        } else if (row.kind !== 'update' && !announcement && !seenIds.includes(row.id)) {
+          announcement = {
+            id: row.id,
+            title: row.title,
+            body: row.body,
+            section: row.target_section || 'home',
+            createdAt: row.created_at,
+            isTargeted: Boolean(row.target_email || row.target_client_id),
+          };
+        }
+      }
+    }
+  } catch {
+    // Table may not be created yet; fall back cleanly to Netlify app-config.json
+  }
+
+  // 2. Check Netlify static `app-config.json` fallback
+  try {
+    const res = await fetch(`${REMOTE_CONFIG_URL}?t=${Date.now()}`, { cache: 'no-store' });
+    if (res.ok) {
+      const cfg = await res.json();
+      if (!updateInfo && Number(cfg.latestVersionCode || 0) > CURRENT_APK_VERSION_CODE) {
+        updateInfo = {
+          versionCode: Number(cfg.latestVersionCode),
+          versionName: cfg.latestVersionName || 'جديد',
+          releaseNotes: cfg.releaseNotes || '',
+          title: 'يتوفر تحديث جديد لتطبيق القرآن الكريم',
+          apkDownloadUrl: cfg.apkDownloadUrl || DEFAULT_APPS_UPDATE_URL,
+          forceUpdate: Boolean(cfg.forceUpdate),
+        };
+      }
+      if (!announcement && cfg.broadcast?.active && cfg.broadcast?.id && !seenIds.includes(cfg.broadcast.id)) {
+        announcement = {
+          id: cfg.broadcast.id,
+          title: cfg.broadcast.title || 'رسالة من المطور',
+          body: cfg.broadcast.body || '',
+          section: cfg.broadcast.section || 'home',
+        };
+      }
+    }
+  } catch {
+    // ignore network errors
+  }
+
+  // Trigger Android notification once per update version & once per unseen announcement
+  if (updateInfo) {
+    const lastNotifiedVer = Number(localStorage.getItem(NOTIFIED_VERSION_KEY) || 0);
+    if (updateInfo.versionCode > lastNotifiedVer) {
+      localStorage.setItem(NOTIFIED_VERSION_KEY, String(updateInfo.versionCode));
+      await fireImmediateSystemNotification({
+        title: `تحديث جديد (${updateInfo.versionName}) لتطبيق القرآن الكريم ✨`,
+        body: updateInfo.releaseNotes || 'نسخة جديدة متاحة الآن — اضغط للتحديث من صفحة التطبيق.',
+        section: 'home',
+        tagId: 951000 + (updateInfo.versionCode % 900),
+      });
+    }
+  }
+
+  if (announcement && !wasBroadcastNotified(announcement.id)) {
+    markBroadcastNotified(announcement.id);
+    await fireImmediateSystemNotification({
+      title: announcement.title || 'رسالة جديدة من تطبيق القرآن الكريم 🌙',
+      body: announcement.body,
+      section: announcement.section || 'home',
+      tagId: 952000 + Math.floor(Math.random() * 900),
+    });
+  }
+
+  return { updateInfo, announcement };
+}
+
+export async function fetchAdminBroadcasts() {
+  const { data, error } = await supabase
+    .from('app_broadcasts')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(20);
+  if (error) throw error;
+  return data || [];
+}
+
+export async function deleteAdminBroadcast(id) {
+  if (!id) return;
+  const { error } = await supabase.from('app_broadcasts').delete().eq('id', id);
+  if (error) {
+    const { error: updErr } = await supabase
+      .from('app_broadcasts')
+      .update({ active: false })
+      .eq('id', id);
+    if (updErr) throw updErr;
+  }
+}
+
+export async function publishRemoteBroadcast({
+  title,
+  body,
+  kind = 'broadcast',
+  versionCode = CURRENT_APK_VERSION_CODE + 1,
+  versionName = '3.3',
+  apkUrl = DEFAULT_APPS_UPDATE_URL,
+  forceUpdate = false,
+  targetEmail = null,
+  targetClientId = null,
+  targetLabel = null,
+}) {
+  const { error } = await supabase.from('app_broadcasts').insert([
+    {
+      title,
+      body,
+      kind,
+      version_code: Number(versionCode),
+      version_name: versionName,
+      apk_url: apkUrl || DEFAULT_APPS_UPDATE_URL,
+      force_update: Boolean(forceUpdate),
+      target_email: targetEmail || null,
+      target_client_id: targetClientId || null,
+      target_label: targetLabel || null,
+      active: true,
+    },
+  ]);
+
+  if (error) {
+    throw error;
+  }
+  return { ok: true };
+}
