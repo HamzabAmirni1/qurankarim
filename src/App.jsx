@@ -229,7 +229,7 @@ function App() {
 
   const [language, setLanguage] = useState(() => localStorage.getItem('language') || 'ar');
   const isNativeApp = isNativePlatform();
-  const [showLaunchSplash, setShowLaunchSplash] = useState(() => isNativeApp);
+  const [showLaunchSplash, setShowLaunchSplash] = useState(true);
   const [initProgress, setInitProgress] = useState(20);
   const [showOnboarding, setShowOnboarding] = useState(
     () => isNativeApp && localStorage.getItem('onboardingCompleted') !== 'true'
@@ -1946,14 +1946,12 @@ function App() {
 
   return (
     <>
-      {isNativeApp && (
-        <LaunchSplash
-          visible={showLaunchSplash || loading}
-          loading={loading}
-          progress={initProgress}
-          onFinish={() => setShowLaunchSplash(false)}
-        />
-      )}
+      <LaunchSplash
+        visible={showLaunchSplash || loading}
+        loading={loading}
+        progress={initProgress}
+        onFinish={() => setShowLaunchSplash(false)}
+      />
       {!loading && isNativeApp && showOnboarding ? (
         <Onboarding
           onComplete={() => {
