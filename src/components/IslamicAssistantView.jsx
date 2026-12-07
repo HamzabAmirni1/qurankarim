@@ -377,6 +377,7 @@ export default function IslamicAssistantView({
   initialPrompt = '',
   onClearInitialPrompt,
   onNavigate,
+  appContext = null,
 }) {
   const [tab, setTab] = useState('chat'); // chat | quran | hadith | learn | settings
   const [settings, setSettings] = useState(() => loadAiSettings());
@@ -541,6 +542,7 @@ export default function IslamicAssistantView({
         history: priorMsgs,
         settings,
         mode: 'chat',
+        appContext: { ...(appContext || {}), surahs },
       });
 
       const assistantMsg = {
@@ -548,6 +550,7 @@ export default function IslamicAssistantView({
         role: 'assistant',
         content: res.text,
         provider: res.provider,
+        sourcesUsed: res.sourcesUsed || [],
         ts: new Date().toISOString(),
       };
 
@@ -749,6 +752,7 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
         history: [],
         settings,
         mode: 'hadith',
+        appContext: { ...(appContext || {}), surahs },
       });
       setHadithAiReply(res.text);
       setQuota(getQuotaStatus(settings.dailyLimit));
@@ -778,6 +782,7 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
         settings,
         mode: 'lesson',
         useCache: !forceRefresh,
+        appContext: { ...(appContext || {}), surahs },
       });
       setLearnLessonReply(res.text);
       setQuota(getQuotaStatus(settings.dailyLimit));

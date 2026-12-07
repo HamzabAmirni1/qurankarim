@@ -219,6 +219,109 @@ public class MainActivity extends BridgeActivity {
                     return QuranDownloadService.getLastStateSnapshot();
                 }
             }, "QuranNativeDownloader");
+
+            getBridge().getWebView().addJavascriptInterface(new Object() {
+                @JavascriptInterface
+                public boolean canDrawOverlays() {
+                    return IslamicPrefsHelper.canDrawOverlays(MainActivity.this);
+                }
+
+                @JavascriptInterface
+                public void requestOverlayPermission() {
+                    runOnUiThread(() -> {
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                Intent intent = new Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:" + getPackageName())
+                                );
+                                startActivity(intent);
+                            }
+                        } catch (Exception e) {
+                            openAppDetails();
+                        }
+                    });
+                }
+
+                @JavascriptInterface
+                public boolean canScheduleExactAlarms() {
+                    return IslamicPrefsHelper.canScheduleExact(MainActivity.this);
+                }
+
+                @JavascriptInterface
+                public void requestExactAlarmPermission() {
+                    runOnUiThread(() -> {
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                Intent intent = new Intent(
+                                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                    Uri.parse("package:" + getPackageName())
+                                );
+                                startActivity(intent);
+                            }
+                        } catch (Exception e) {
+                            openAppDetails();
+                        }
+                    });
+                }
+
+                @JavascriptInterface
+                public void configureOverlay(String configJson) {
+                    IslamicPrefsHelper.saveOverlayConfigAndSchedule(MainActivity.this, configJson);
+                }
+
+                @JavascriptInterface
+                public void showOverlayNow(String dhikrText) {
+                    if (!IslamicPrefsHelper.canDrawOverlays(MainActivity.this)) {
+                        requestOverlayPermission();
+                        return;
+                    }
+                    Intent svc = new Intent(MainActivity.this, IstighfarOverlayService.class);
+                    svc.setAction(IstighfarOverlayService.ACTION_SHOW);
+                    if (dhikrText != null) svc.putExtra("dhikrText", dhikrText);
+                    ContextCompat.startForegroundService(MainActivity.this, svc);
+                }
+
+                @JavascriptInterface
+                public void hideOverlayNow() {
+                    Intent svc = new Intent(MainActivity.this, IstighfarOverlayService.class);
+                    svc.setAction(IstighfarOverlayService.ACTION_HIDE);
+                    startService(svc);
+                }
+
+                @JavascriptInterface
+                public int getOverlayTapCount() {
+                    return IslamicPrefsHelper.getPrefs(MainActivity.this)
+                        .getInt(IslamicPrefsHelper.KEY_OVERLAY_TAP_COUNT, 0);
+                }
+
+                @JavascriptInterface
+                public void configureAdhan(String configJson) {
+                    IslamicPrefsHelper.saveAdhanConfigAndSchedule(MainActivity.this, configJson);
+                }
+
+                @JavascriptInterface
+                public void testAdhanAlert(String prayerName, String prayerTime, String city) {
+                    Intent svc = new Intent(MainActivity.this, AdhanService.class);
+                    svc.setAction(AdhanService.ACTION_START_ADHAN);
+                    svc.putExtra("prayerName", prayerName != null && !prayerName.isEmpty() ? prayerName : "صلاة المغرب");
+                    svc.putExtra("prayerTime", prayerTime != null ? prayerTime : "");
+                    svc.putExtra("city", city != null ? city : "");
+                    ContextCompat.startForegroundService(MainActivity.this, svc);
+                }
+
+                @JavascriptInterface
+                public void stopAdhanNow() {
+                    Intent svc = new Intent(MainActivity.this, AdhanService.class);
+                    svc.setAction(AdhanService.ACTION_STOP_ADHAN);
+                    startService(svc);
+                }
+
+                @JavascriptInterface
+                public boolean isAdhanPlaying() {
+                    return AdhanService.isAdhanPlayingNow();
+                }
+            }, "QuranAndroidOverlays");
         }
 
         // Paint initial cold-start surface emerald so dark mode never flashes a black frame before WebView loads

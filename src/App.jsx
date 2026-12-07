@@ -56,6 +56,18 @@ import {
   markBroadcastSeen,
   trackAppUserPresence,
 } from './services/remoteConfigService';
+import {
+  getCloudSyncStatusInfo,
+  hasPendingCloudSync,
+  installLocalStorageSyncHook,
+  pullAndMergeCloudState,
+  pushCloudSyncState,
+} from './services/cloudSyncService';
+import {
+  loadAdhanPrefs,
+  syncNativeAdhanSchedule,
+  syncNativeOverlaySchedule,
+} from './services/nativeOverlayService';
 import { formatArabicDate, formatHijriDate } from './utils/dateLocale';
 import {
   loadNotificationPrefs,
@@ -257,6 +269,7 @@ function App() {
   });
   const [updateInfo, setUpdateInfo] = useState(null);
   const [remoteAnnouncement, setRemoteAnnouncement] = useState(null);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState(() => getCloudSyncStatusInfo());
 
   const [user, setUser] = useState(null);
   const [favorites, setFavorites] = useState(() => JSON.parse(localStorage.getItem('local_favorites') || '[]'));
@@ -525,7 +538,7 @@ function App() {
       userRef.current = nextUser;
       setUser(nextUser);
       if (nextUser) {
-        fetchUserData(nextUser.id).catch(() => {});
+        fetchUserData(nextUser).catch(() => {});
       }
       trackAppUserPresence({ user: nextUser, city }).catch(() => {});
     });
@@ -818,10 +831,38 @@ function App() {
     runRemoteCheck();
     pingPresence(true);
 
+    installLocalStorageSyncHook();
+    syncNativeOverlaySchedule();
+    syncNativeAdhanSchedule();
+    let syncDebounceTimer = null;
+    const refreshSyncBanner = () => setCloudSyncStatus(getCloudSyncStatusInfo());
+    const handleCloudSyncDirty = () => {
+      refreshSyncBanner();
+      if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
+      syncDebounceTimer = setTimeout(() => {
+        if (userRef.current && navigator.onLine !== false) {
+          pushCloudSyncState(userRef.current)
+            .then(() => refreshSyncBanner())
+            .catch(() => {});
+        }
+      }, 1200);
+    };
+    const handleOnlineFlushSync = () => {
+      if (userRef.current) {
+        fetchUserData(userRef.current)
+          .then(() => refreshSyncBanner())
+          .catch(() => {});
+      }
+      pingPresence(true);
+    };
+
     const handleResumeSync = () => {
       runRemoteCheck();
       pingPresence(false);
       syncDownloadsNow();
+      if (userRef.current && navigator.onLine !== false && hasPendingCloudSync()) {
+        fetchUserData(userRef.current).catch(() => {});
+      }
     };
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
@@ -830,6 +871,8 @@ function App() {
     };
 
     window.addEventListener('quran-remote-refresh', runRemoteCheck);
+    window.addEventListener('quran-cloud-sync-dirty', handleCloudSyncDirty);
+    window.addEventListener('online', handleOnlineFlushSync);
     window.addEventListener('focus', handleResumeSync);
     document.addEventListener('visibilitychange', handleVisibility);
 
@@ -856,10 +899,13 @@ function App() {
     ayahAudio.addEventListener('pause', handleAyahPause);
 
     return () => {
+      if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
       clearTimeout(failsafeTimer);
       delete window.__onQuranNativeAudioEvent;
       delete window.__onQuranDownloadEvent;
       window.removeEventListener('quran-remote-refresh', runRemoteCheck);
+      window.removeEventListener('quran-cloud-sync-dirty', handleCloudSyncDirty);
+      window.removeEventListener('online', handleOnlineFlushSync);
       window.removeEventListener('focus', handleResumeSync);
       document.removeEventListener('visibilitychange', handleVisibility);
       if (appStateHandle && typeof appStateHandle.remove === 'function') appStateHandle.remove();
@@ -876,17 +922,43 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const fetchUserData = async (userId) => {
-    const { data } = await supabase.from('user_data').select('*').eq('user_id', userId).single();
-    if (data) {
-      if (data.favorites) {
-        setFavorites(data.favorites);
-        localStorage.setItem('local_favorites', JSON.stringify(data.favorites));
+  const applyRestoredState = (restored = {}) => {
+    const parseJson = (key, fallback) => {
+      try {
+        return JSON.parse(restored[key]);
+      } catch {
+        return fallback;
       }
-      if (data.last_read) {
-        setLastRead(data.last_read);
-        localStorage.setItem('lastRead', JSON.stringify(data.last_read));
-      }
+    };
+    if (restored.local_favorites) setFavorites(parseJson('local_favorites', []));
+    if (restored.favorite_ayahs) setFavoriteAyahs(parseJson('favorite_ayahs', []));
+    if (restored.lastRead) setLastRead(parseJson('lastRead', null));
+    if (restored.reading_bookmarks) setBookmarks(parseJson('reading_bookmarks', []));
+    if (restored.reading_pinned_marks) setPinnedMarks(parseJson('reading_pinned_marks', {}));
+    if (restored.personal_notes) setNotes(parseJson('personal_notes', []));
+    if (restored.khatmaPlan) setKhatmaPlan(parseJson('khatmaPlan', null));
+    if (restored.completedKhatmaDays) setCompletedKhatmaDays(parseJson('completedKhatmaDays', []));
+    if (restored.ibadah_log) setIbadahLog(parseJson('ibadah_log', {}));
+    if (restored.activity_stats) setActivityStats(parseJson('activity_stats', {}));
+    if (restored.quran_notif_prefs_v1) setNotifPrefs(parseJson('quran_notif_prefs_v1', notifPrefs));
+    if (restored.city) setCity(restored.city);
+    if (restored.prayerMethod) setPrayerMethod(parseInt(restored.prayerMethod, 10) || 3);
+    if (restored.themeMode) setThemeMode(restored.themeMode);
+    if (restored.readingFontSize) setReadingFontSize(parseInt(restored.readingFontSize, 10) || 26);
+    if (restored.readingFontFamily) setReadingFontFamily(restored.readingFontFamily);
+    if (restored.language) setLanguage(restored.language);
+    if (restored.playbackPreference) setPlaybackPreference(restored.playbackPreference);
+    if (restored.continuousPlay !== undefined) setContinuousPlay(restored.continuousPlay !== 'false');
+    window.dispatchEvent(new CustomEvent('quran-cloud-state-restored', { detail: { restored } }));
+  };
+
+  const fetchUserData = async (userOrId) => {
+    const targetUser = typeof userOrId === 'string' ? { id: userOrId } : userOrId;
+    if (!targetUser?.id) return;
+    const result = await pullAndMergeCloudState(targetUser);
+    setCloudSyncStatus(getCloudSyncStatusInfo());
+    if (result?.ok && result.restored && Object.keys(result.restored).length > 0) {
+      applyRestoredState(result.restored);
     }
   };
 
@@ -984,6 +1056,7 @@ function App() {
       setupHijriInfo(data.data.date?.hijri);
       setCity(customCity);
       localStorage.setItem('city', customCity);
+      syncNativeAdhanSchedule(loadAdhanPrefs(), data.data.timings, customCity);
       if (showToast && customCity !== 'الموقع الحالي') {
         notify(`تم تحديث مواقيت الصلاة لمدينة ${customCity}`, 'success');
       }
@@ -1011,6 +1084,7 @@ function App() {
       const detectedCity = geoRes.data.city || geoRes.data.locality || 'الموقع الحالي';
       setCity(detectedCity);
       localStorage.setItem('city', detectedCity);
+      syncNativeAdhanSchedule(loadAdhanPrefs(), timings, detectedCity);
       notify(`تم تحديد موقعك: ${detectedCity}`, 'success');
     } catch (e) {
       if (e?.message?.includes('denied')) notify('يرجى السماح بصلاحية الموقع من إعدادات الهاتف', 'error');
@@ -2612,6 +2686,20 @@ function App() {
             initialPrompt={aiInitialPrompt}
             onClearInitialPrompt={() => setAiInitialPrompt('')}
             onNavigate={(sec) => setActiveSection(sec)}
+            appContext={{
+              city,
+              prayerMethod,
+              prayerTimes,
+              nextPrayerInfo,
+              currentPrayerKey,
+              hijriDateStr,
+              hijriDay,
+              lastRead,
+              selectedReciter,
+              khatmaPlan,
+              completedKhatmaDays,
+              adhkar,
+            }}
           />
         )}
 
@@ -2697,6 +2785,17 @@ function App() {
               notify('تم مسح الذاكرة المؤقتة بنجاح', 'success');
             }}
             onExportBackup={exportBackup}
+            cloudSyncStatus={cloudSyncStatus}
+            onSyncCloudNow={async () => {
+              if (!user) return;
+              if (navigator.onLine === false) {
+                notify('أنت غير متصل بالإنترنت حالياً — تم حفظ بياناتك محلياً وستُرفع تلقائياً فور الاتصال.', 'info');
+                return;
+              }
+              notify('جاري مزامنة بياناتك مع السحابة...', 'info');
+              await fetchUserData(user);
+              notify('تمت المزامنة السحابية بنجاح ✓', 'success');
+            }}
             user={user}
             notify={notify}
           />

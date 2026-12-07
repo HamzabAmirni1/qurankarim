@@ -19,8 +19,27 @@ import {
   Play,
   CalendarClock,
   AlarmClock,
+  Layers,
+  Plus,
+  X,
 } from 'lucide-react';
 import { formatArabicDate, formatArabicTime } from '../utils/dateLocale';
+import {
+  loadOverlayPrefs,
+  saveOverlayPrefs,
+  loadAdhanPrefs,
+  saveAdhanPrefs,
+  canDrawNativeOverlays,
+  requestNativeOverlayPermission,
+  canScheduleNativeExactAlarms,
+  requestNativeExactAlarmPermission,
+  showNativeOverlayNow,
+  hideNativeOverlayNow,
+  getNativeOverlayTapCount,
+  testNativeAdhanAlert,
+  stopNativeAdhanNow,
+} from '../services/nativeOverlayService';
+import { Capacitor } from '@capacitor/core';
 import {
   PRAYER_KEYS,
   PRAYER_OFFSETS,
@@ -59,6 +78,14 @@ export default function NotificationCenterView({
   const [statusBanner, setStatusBanner] = useState('');
   const [upcomingList, setUpcomingList] = useState([]);
   const [isXiaomi] = useState(() => isXiaomiOrRedmiDevice());
+  const isNative = Capacitor.isNativePlatform();
+  const [overlayPrefs, setOverlayPrefs] = useState(() => loadOverlayPrefs());
+  const [adhanPrefs, setAdhanPrefs] = useState(() => loadAdhanPrefs());
+  const [overlayPerm, setOverlayPerm] = useState(() => canDrawNativeOverlays());
+  const [exactNativePerm, setExactNativePerm] = useState(() => canScheduleNativeExactAlarms());
+  const [overlayTaps, setOverlayTaps] = useState(() => getNativeOverlayTapCount());
+  const [newOverlayTime, setNewOverlayTime] = useState('10:30');
+  const [newOverlayPhrase, setNewOverlayPhrase] = useState('');
 
   const invocations = getInvocationBlueprints();
   const quranItems = getQuranBlueprints();
@@ -73,9 +100,17 @@ export default function NotificationCenterView({
     const refreshTimer = setTimeout(() => {
       if (active) setUpcomingList(getCachedUpcomingNotifications());
     }, 450);
+    const refreshNativePerms = () => {
+      if (!active) return;
+      setOverlayPerm(canDrawNativeOverlays());
+      setExactNativePerm(canScheduleNativeExactAlarms());
+      setOverlayTaps(getNativeOverlayTapCount());
+    };
+    window.addEventListener('focus', refreshNativePerms);
     return () => {
       active = false;
       clearTimeout(refreshTimer);
+      window.removeEventListener('focus', refreshNativePerms);
     };
   }, [prefs, prayerTimes]);
 
@@ -189,6 +224,18 @@ export default function NotificationCenterView({
         [itemId]: { ...existing, ...patch },
       },
     });
+  };
+
+  const handleUpdateOverlayPrefs = (patch) => {
+    const next = { ...overlayPrefs, ...patch };
+    setOverlayPrefs(next);
+    saveOverlayPrefs(next);
+  };
+
+  const handleUpdateAdhanPrefs = (patch) => {
+    const next = { ...adhanPrefs, ...patch };
+    setAdhanPrefs(next);
+    saveAdhanPrefs(next, prayerTimes, city);
   };
 
   const handleTestPreview = async () => {
@@ -368,6 +415,7 @@ export default function NotificationCenterView({
       <div className="notif-subtabs-wrap">
         {[
           { id: 'prayers', ar: 'الصلوات', fr: 'Prières', icon: Clock },
+          { id: 'overlay', ar: 'الاستغفار والأذان', fr: 'Overlay & Adhan', icon: Layers },
           { id: 'adhkar', ar: 'الأذكار', fr: 'Adhkar', icon: HeartHandshake },
           { id: 'quran', ar: 'القرآن', fr: 'Coran', icon: BookOpen },
           { id: 'sound', ar: 'الصوت والذكاء', fr: 'Son & Règles', icon: Volume2 },
@@ -387,6 +435,306 @@ export default function NotificationCenterView({
           );
         })}
       </div>
+
+      {/* TAB: FLOATING ISTIGHFAR OVERLAY & FULL ADHAN ALERT */}
+      {subTab === 'overlay' && (
+        <div className="notif-section-list">
+          {/* 1. Floating Istighfar Overlay */}
+          <div className={`notif-item-card ${overlayPrefs.enabled ? 'enabled' : 'disabled'}`}>
+            <div className="notif-item-head">
+              <div className="notif-item-title-block">
+                <Layers size={20} color="var(--primary)" />
+                <div>
+                  <h4>{isFr ? 'Fenêtre flottante Istighfar' : 'نافذة الاستغفار المنبثقة فوق الشاشة'}</h4>
+                  <p className="notif-item-sub">
+                    {isFr
+                      ? 'Apparaît au-dessus des autres applications pour vous rappeler Allah avec compteur'
+                      : 'نافذة صغيرة واضحة تظهر فوق التطبيقات الأخرى مع عدّاد للاستغفار وزر إغلاق فوري'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={`notif-toggle-pill ${overlayPrefs.enabled ? 'on' : ''}`}
+                onClick={() => handleUpdateOverlayPrefs({ enabled: !overlayPrefs.enabled })}
+                aria-label="تفعيل نافذة الاستغفار المنبثقة"
+              >
+                <span className="notif-switch-knob" />
+              </button>
+            </div>
+
+            {isNative && (
+              <div className="notif-perm-card" style={{ margin: '0.35rem 0 0' }}>
+                <div className="notif-perm-row">
+                  <Smartphone size={18} color={overlayPerm ? '#047857' : '#d97706'} />
+                  <div>
+                    <strong>صلاحية الظهور فوق التطبيقات الأخرى (Overlay)</strong>
+                    <p>
+                      {overlayPerm
+                        ? 'ممنوحة ✓ — يمكن للنافذة المنبثقة الظهور فوق كل التطبيقات'
+                        : 'مطلوبة لعرض نافذة الاستغفار أثناء استخدام تطبيقات أخرى'}
+                    </p>
+                  </div>
+                </div>
+                <div className="notif-perm-actions">
+                  {!overlayPerm && (
+                    <button
+                      type="button"
+                      className="notif-action-btn primary"
+                      onClick={requestNativeOverlayPermission}
+                    >
+                      <ShieldCheck size={15} />
+                      <span>منح صلاحية الظهور فوق الشاشة</span>
+                    </button>
+                  )}
+                  {!exactNativePerm && (
+                    <button
+                      type="button"
+                      className="notif-action-btn"
+                      onClick={requestNativeExactAlarmPermission}
+                    >
+                      <AlarmClock size={15} />
+                      <span>منح إذن المنبه الدقيق</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="notif-schedule-controls" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '0.6rem' }}>
+              <div className="notif-freq-pills">
+                <button
+                  type="button"
+                  className={`notif-mini-pill ${overlayPrefs.mode === 'interval' ? 'active' : ''}`}
+                  onClick={() => handleUpdateOverlayPrefs({ mode: 'interval' })}
+                >
+                  تكرار كل عدد دقائق
+                </button>
+                <button
+                  type="button"
+                  className={`notif-mini-pill ${overlayPrefs.mode === 'times' ? 'active' : ''}`}
+                  onClick={() => handleUpdateOverlayPrefs({ mode: 'times' })}
+                >
+                  في أوقات محددة يومياً
+                </button>
+              </div>
+
+              {overlayPrefs.mode === 'interval' ? (
+                <div className="notif-freq-pills" style={{ flexWrap: 'wrap' }}>
+                  {[5, 10, 15, 30, 60, 120].map((mins) => (
+                    <button
+                      key={mins}
+                      type="button"
+                      className={`notif-mini-pill ${Number(overlayPrefs.intervalMinutes) === mins ? 'active' : ''}`}
+                      onClick={() => handleUpdateOverlayPrefs({ intervalMinutes: mins })}
+                    >
+                      كل {mins} د
+                    </button>
+                  ))}
+                  <label className="notif-time-field" style={{ maxWidth: '120px' }}>
+                    <span>دقيقة:</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="720"
+                      value={overlayPrefs.intervalMinutes}
+                      onChange={(e) =>
+                        handleUpdateOverlayPrefs({ intervalMinutes: Math.max(1, parseInt(e.target.value, 10) || 15) })
+                      }
+                      style={{ width: '56px', padding: '0.25rem' }}
+                    />
+                  </label>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                  <div className="notif-freq-pills" style={{ flexWrap: 'wrap' }}>
+                    {(overlayPrefs.times || []).map((tVal) => (
+                      <span
+                        key={tVal}
+                        className="notif-mini-pill active"
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                      >
+                        <span>{tVal}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleUpdateOverlayPrefs({
+                              times: (overlayPrefs.times || []).filter((x) => x !== tVal),
+                            })
+                          }
+                          style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0 }}
+                        >
+                          <X size={12} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                  <div className="city-input-group">
+                    <input
+                      type="time"
+                      value={newOverlayTime}
+                      onChange={(e) => setNewOverlayTime(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="notif-action-btn primary"
+                      onClick={() => {
+                        if (!newOverlayTime) return;
+                        const next = Array.from(new Set([...(overlayPrefs.times || []), newOverlayTime])).sort();
+                        handleUpdateOverlayPrefs({ times: next });
+                      }}
+                    >
+                      <Plus size={14} />
+                      <span>إضافة وقت</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="city-input-group">
+                <input
+                  type="text"
+                  placeholder="أضف عبارة استغفار أو ذكر مخصصة..."
+                  value={newOverlayPhrase}
+                  onChange={(e) => setNewOverlayPhrase(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="notif-action-btn"
+                  onClick={() => {
+                    const txt = newOverlayPhrase.trim();
+                    if (!txt) return;
+                    handleUpdateOverlayPrefs({
+                      phrases: [txt, ...(overlayPrefs.phrases || []).filter((p) => p !== txt)].slice(0, 12),
+                    });
+                    setNewOverlayPhrase('');
+                    showStatus('تمت إضافة الذكر إلى النافذة المنبثقة ✓');
+                  }}
+                >
+                  <Plus size={14} />
+                  <span>إضافة</span>
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="notif-action-btn primary"
+                  onClick={() => {
+                    if (!isNative) {
+                      showStatus('هذه الميزة تعمل كنافذة عائمة فوق الشاشة داخل تطبيق الأندرويد (APK).');
+                      return;
+                    }
+                    if (!canDrawNativeOverlays()) {
+                      requestNativeOverlayPermission();
+                      showStatus('يرجى منح صلاحية الظهور فوق التطبيقات أولاً.');
+                      return;
+                    }
+                    showNativeOverlayNow(overlayPrefs.phrases?.[0] || '');
+                    showStatus('تم إظهار نافذة الاستغفار المنبثقة فوق الشاشة ✓');
+                  }}
+                >
+                  <Sparkles size={14} />
+                  <span>تجربة النافذة المنبثقة الآن</span>
+                </button>
+                {isNative && (
+                  <button
+                    type="button"
+                    className="notif-action-btn"
+                    onClick={() => hideNativeOverlayNow()}
+                  >
+                    <X size={14} />
+                    <span>إخفاء النافذة</span>
+                  </button>
+                )}
+                <small style={{ color: 'var(--primary)', fontWeight: 700 }}>
+                  إجمالي الضغطات: {overlayTaps}
+                </small>
+              </div>
+            </div>
+          </div>
+
+          {/* 2. Adhan Alert & Stop Adhan Screen */}
+          <div className={`notif-item-card ${adhanPrefs.enabled ? 'enabled' : 'disabled'}`}>
+            <div className="notif-item-head">
+              <div className="notif-item-title-block">
+                <Volume2 size={20} color="var(--primary)" />
+                <div>
+                  <h4>{isFr ? 'Alerte Adhan & Bouton Arrêter' : 'تنبيه الأذان الكامل وزر الإيقاف الفوري'}</h4>
+                  <p className="notif-item-sub">
+                    {isFr
+                      ? 'Déclenche le son de l’Adhan avec écran clair et bouton Stop Adhan'
+                      : 'عند دخول وقت الصلاة، يعمل صوت الأذان الكامل وتظهر واجهة واضحة بها زر لإيقاف الأذان فوراً'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={`notif-toggle-pill ${adhanPrefs.enabled ? 'on' : ''}`}
+                onClick={() => handleUpdateAdhanPrefs({ enabled: !adhanPrefs.enabled })}
+                aria-label="تفعيل تنبيه الأذان"
+              >
+                <span className="notif-switch-knob" />
+              </button>
+            </div>
+
+            {adhanPrefs.enabled && (
+              <div className="notif-offsets-row" style={{ flexWrap: 'wrap', marginTop: '0.45rem' }}>
+                {PRAYER_KEYS.map((k) => {
+                  const active = adhanPrefs.prayers?.[k] !== false;
+                  const lbl = PRAYER_LABELS[k];
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      className={`notif-chip-btn ${active ? 'active' : ''}`}
+                      onClick={() =>
+                        handleUpdateAdhanPrefs({
+                          prayers: { ...adhanPrefs.prayers, [k]: !active },
+                        })
+                      }
+                    >
+                      {lbl.emoji} {isFr ? lbl.fr : lbl.ar}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', marginTop: '0.65rem' }}>
+              <button
+                type="button"
+                className="notif-action-btn primary"
+                onClick={() => {
+                  if (!isNative) {
+                    showStatus('تشغيل صوت الأذان الكامل وواجهة القفل متاحان داخل تطبيق الأندرويد (APK).');
+                    return;
+                  }
+                  testNativeAdhanAlert('صلاة المغرب', prayerTimes?.Maghrib || '18:30', city || '');
+                  showStatus('تم فتح واجهة الأذان وتشغيل الصوت — يمكنك الضغط على "إيقاف الأذان" لإيقافه فوراً.');
+                }}
+              >
+                <Play size={14} />
+                <span>تجربة الأذان وواجهة الإيقاف الآن</span>
+              </button>
+              {isNative && (
+                <button
+                  type="button"
+                  className="notif-action-btn"
+                  style={{ color: '#dc2626', borderColor: 'rgba(220,38,38,0.4)' }}
+                  onClick={() => {
+                    stopNativeAdhanNow();
+                    showStatus('تم إيقاف الأذان ✓');
+                  }}
+                >
+                  <VolumeX size={14} />
+                  <span>إيقاف الأذان فوراً</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* TAB 1: FIVE DAILY PRAYERS */}
       {subTab === 'prayers' && (

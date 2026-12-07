@@ -9,8 +9,8 @@ import {
   loadNotificationPrefs,
 } from '../notifications/notificationEngine';
 
-export const CURRENT_APK_VERSION_CODE = 7;
-export const CURRENT_APK_VERSION_NAME = '3.3';
+export const CURRENT_APK_VERSION_CODE = 8;
+export const CURRENT_APK_VERSION_NAME = '3.4';
 export const ADMIN_EMAIL = 'hamzaamirni451@gmail.com';
 export const DEFAULT_APPS_UPDATE_URL = 'https://hamzaamirni.netlify.app/#apps';
 export const DIRECT_APK_DOWNLOAD_URL = 'https://qurankarimapp.netlify.app/QuranKarim.apk';
@@ -136,7 +136,26 @@ begin
     last_seen = now();
 end;
 $$;
-grant execute on function public.upsert_app_presence(text, uuid, text, text, text, text) to anon, authenticated;`;
+grant execute on function public.upsert_app_presence(text, uuid, text, text, text, text) to anon, authenticated;
+
+create table if not exists public.user_data (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  favorites jsonb default '[]'::jsonb,
+  last_read jsonb,
+  ai_conversations jsonb default '[]'::jsonb,
+  app_state jsonb,
+  updated_at timestamptz default now()
+);
+alter table public.user_data add column if not exists ai_conversations jsonb default '[]'::jsonb;
+alter table public.user_data add column if not exists app_state jsonb;
+alter table public.user_data add column if not exists updated_at timestamptz default now();
+alter table public.user_data enable row level security;
+drop policy if exists "Users read own data" on public.user_data;
+create policy "Users read own data" on public.user_data for select using (auth.uid() = user_id);
+drop policy if exists "Users insert own data" on public.user_data;
+create policy "Users insert own data" on public.user_data for insert with check (auth.uid() = user_id);
+drop policy if exists "Users update own data" on public.user_data;
+create policy "Users update own data" on public.user_data for update using (auth.uid() = user_id);`;
 
 function getStoredIdList(key) {
   try {

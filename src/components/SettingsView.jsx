@@ -14,6 +14,7 @@ import {
 import { openExternalUrl } from '../mobile';
 import { DeveloperBroadcastPanel } from './UpdateAndBroadcastModal';
 import { QURAN_FONTS } from '../data/quranFonts';
+import { formatArabicDate, formatArabicTime } from '../utils/dateLocale';
 
 const PRAYER_METHODS = [
   { id: 3, name: 'رابطة العالم الإسلامي (المغرب وأغلب الدول)' },
@@ -42,6 +43,8 @@ export default function SettingsView({
   onReplayOnboarding,
   onClearCache,
   onExportBackup,
+  cloudSyncStatus,
+  onSyncCloudNow,
   user,
   notify,
 }) {
@@ -181,12 +184,35 @@ export default function SettingsView({
             </div>
           </div>
 
+            <div className="setting-row">
+              <div className="setting-label">
+                <Shield size={18} />
+                <div>
+                  <strong>المزامنة السحابية (أونلاين + أوفلاين)</strong>
+                  <small>
+                    {!user
+                      ? 'سجّل الدخول بحساب Google لمزامنة تقدمك بين الهاتف والموقع تلقائياً'
+                      : cloudSyncStatus?.pending
+                      ? 'توجد تعديلات محلية محفوظة — ستُرفع تلقائياً عند توفر الإنترنت ⏳'
+                      : cloudSyncStatus?.lastSyncedAt
+                      ? `متزامن مع حسابك ✓ (${formatArabicDate(cloudSyncStatus.lastSyncedAt, { month: 'short', day: 'numeric' })} • ${formatArabicTime(cloudSyncStatus.lastSyncedAt)})`
+                      : 'الحساب متصل ومفعّل للمزامنة التلقائية ✓'}
+                  </small>
+                </div>
+              </div>
+              {user && onSyncCloudNow && (
+                <button type="button" className="setting-action-pill active" onClick={onSyncCloudNow}>
+                  مزامنة الآن
+                </button>
+              )}
+            </div>
+
           <div className="setting-row">
             <div className="setting-label">
               <Bell size={18} />
               <div>
-                <strong>الإشعارات والتذكيرات الذكية</strong>
-                <small>الصلوات الخمس، الأذكار، الختمة، والورد اليومي</small>
+                <strong>الإشعارات ونافذة الاستغفار والأذان</strong>
+                <small>الصلوات الخمس، نافذة الاستغفار المنبثقة، وصوت الأذان بزر الإيقاف</small>
               </div>
             </div>
             <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>

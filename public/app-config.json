@@ -1,11 +1,11 @@
 {
-  "latestVersionCode": 7,
-  "latestVersionName": "3.3",
+  "latestVersionCode": 8,
+  "latestVersionName": "3.4",
   "forceUpdate": false,
   "apkDownloadUrl": "https://qurankarimapp.netlify.app/QuranKarim.apk",
-  "releaseNotes": "توقيع النسخة الرسمية v3.3، تحسين مساحة التعلم والذكاء الاصطناعي بنوافذ منظمة وتأثيرات تفاعلية، واعتماد الأرقام 1234 مع إصلاح إشعار التحديث.",
+  "releaseNotes": "تحديث v3.4: مزامنة سحابية أونلاين/أوفلاين مع Supabase، ربط المساعد الذكي بواجهات APK، نافذة الاستغفار المنبثقة فوق التطبيقات، وواجهة الأذان بزر الإيقاف الفوري.",
   "broadcast": {
-    "id": "welcome_v33",
+    "id": "welcome_v34",
     "active": false,
     "title": "",
     "body": "",

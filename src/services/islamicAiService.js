@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { supabase } from '../supabase';
 import { pickLocalFallbackQuiz } from '../data/islamicQuizBank';
+import { gatherVerifiedAppContext } from './aiContextProvider';
 
 const NETLIFY_REMOTE_ENDPOINT = 'https://qurankarimapp.netlify.app/.netlify/functions/gemini';
 const NETLIFY_LOCAL_ENDPOINT = '/.netlify/functions/gemini';
@@ -193,7 +194,14 @@ function buildSystemInstruction(settings, mode = 'chat') {
       ? 'أنشئ أسئلة اختيار من متعدد موثوقة بصيغة JSON صالحة فقط بدون أي نص إضافي خارج JSON.'
       : 'عند الإجابة في الدردشة، نظّم النص بعناوين قصيرة (## ) ونقاط واضحة دون سرد طويل متواصل. وعندما يطلب المستخدم بطاقات أسئلة وأجوبة أو اختباراً أو أسئلة تفاعلية داخل الدردشة، قدّم عبارة ترحيبية قصيرة ثم أرفق بطاقات بصيغة:\n[CARDS_JSON]\n[{"question":"نص السؤال","options":["خيار 1","خيار 2","خيار 3"],"correctIndex":0,"answer":"الإجابة الصحيحة مع التوضيح المختصر","source":"المصدر الموثوق"}]\n[/CARDS_JSON]\nولا تخترع آيات أو أحاديث.';
 
-  return [langLine, lengthLine, levelLine, modeExtra].filter(Boolean).join('\n');
+  const coreIdentity = `# Role & Identity
+أنت "المساعد الإسلامي الذكي (Quran Karim AI)" ووكيل التذكير الإسلامي والأحاديث الصحيحة داخل تطبيق وموقع القرآن الكريم (تطوير حمزة اعمرني).
+- التزم بالصدق التام وعدم اختلاق أي حديث أو آية أو رقم أو نتيجة API أبداً.
+- احفظ ألفاظ القرآن الكريم والأحاديث الصحيحة والأذكار بالتشكيل الكامل دون أي تعديل، واذكر المصدر/الكتاب ودرجة الصحة للحديث، وعدد التكرار للأذكار.
+- ابدأ بالإجابة مباشرة دون مقدمات مطوّلة، واستخدم عناوين (## ) ونقاط (- ) وخطوات (1. ) واقتباسات (> ) واضحة.
+- إذا احتجت توضيحاً لسؤال غامض فاسأل سؤالاً واحداً قصيراً، وارفض الطلبات الضارة بهدوء وحياد.`;
+
+  return [coreIdentity, langLine, lengthLine, levelLine, modeExtra].filter(Boolean).join('\n');
 }
 
 function getEndpointUrl() {
@@ -213,6 +221,7 @@ export async function askIslamicAssistant({
   settings = loadAiSettings(),
   mode = 'chat',
   useCache = true,
+  appContext = null,
 }) {
   const cleanPrompt = String(prompt || '').trim();
   if (!cleanPrompt) {
@@ -222,11 +231,30 @@ export async function askIslamicAssistant({
     throw new Error('message_too_long');
   }
 
+  let liveContext = { contextBlock: '', sourcesUsed: [] };
+  if (appContext && mode !== 'quiz') {
+    try {
+      liveContext = await gatherVerifiedAppContext(cleanPrompt, appContext);
+    } catch {
+      liveContext = { contextBlock: '', sourcesUsed: [] };
+    }
+  }
+
+  const contextAwarePrompt = liveContext.contextBlock
+    ? `[VERIFIED_APP_API_CONTEXT]\n${liveContext.contextBlock}\n[/VERIFIED_APP_API_CONTEXT]\n\nسؤال المستخدم: ${cleanPrompt}`
+    : cleanPrompt;
+
+  const hasDynamicLiveTime = /صلاة|مواقيت|أذان|اذان|قادمة|الوقت|المتبقي|اليوم|هجري|تاريخ|fajr|dhuhr|asr|maghrib|isha/i.test(cleanPrompt);
   const cacheKey = `${mode}:${settings.responseLanguage}:${settings.responseLength}:${settings.knowledgeLevel || 'beginner'}:${cleanPrompt.toLowerCase()}`;
-  if (useCache && history.length === 0) {
+  if (useCache && history.length === 0 && !hasDynamicLiveTime) {
     const cached = readCachedReply(cacheKey);
     if (cached) {
-      return { text: cached.text, provider: `${cached.provider} (محفوظ)`, cached: true };
+      return {
+        text: cached.text,
+        provider: `${cached.provider} (محفوظ)`,
+        cached: true,
+        sourcesUsed: liveContext.sourcesUsed,
+      };
     }
   }
 
@@ -257,7 +285,7 @@ export async function askIslamicAssistant({
         'X-Client-Id': localStorage.getItem('quran_client_id') || 'mobile-user',
       },
       body: JSON.stringify({
-        prompt: cleanPrompt,
+        prompt: contextAwarePrompt,
         systemPrompt,
         history: history.slice(-6).map((m) => ({
           role: m.role,
@@ -302,7 +330,7 @@ export async function askIslamicAssistant({
         role: m.role === 'assistant' ? 'assistant' : 'user',
         content: m.content,
       })),
-      { role: 'user', content: cleanPrompt },
+      { role: 'user', content: contextAwarePrompt },
     ];
 
     const fallbackRes = await fetch('https://text.pollinations.ai/', {
@@ -333,11 +361,11 @@ export async function askIslamicAssistant({
   }
 
   incrementQuotaCount();
-  if (useCache && history.length === 0) {
+  if (useCache && history.length === 0 && !hasDynamicLiveTime) {
     writeCachedReply(cacheKey, replyText, provider);
   }
 
-  return { text: replyText, provider, cached: false };
+  return { text: replyText, provider, cached: false, sourcesUsed: liveContext.sourcesUsed };
 }
 
 function stripMarkdownJsonWrapper(raw) {

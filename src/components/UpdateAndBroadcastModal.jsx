@@ -122,7 +122,7 @@ export function DeveloperBroadcastPanel({ user, notify }) {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [versionCode, setVersionCode] = useState(CURRENT_APK_VERSION_CODE + 1);
-  const [versionName, setVersionName] = useState('3.4');
+  const [versionName, setVersionName] = useState('3.5');
   const [apkUrl, setApkUrl] = useState(DIRECT_APK_DOWNLOAD_URL);
   const [sending, setSending] = useState(false);
   const [showSql, setShowSql] = useState(false);
