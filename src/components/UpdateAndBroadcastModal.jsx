@@ -16,12 +16,13 @@ import {
   Bell,
 } from 'lucide-react';
 import { openExternalUrl } from '../mobile';
+import { formatArabicDate, formatArabicTime } from '../utils/dateLocale';
 import { ImeInput, ImeTextarea } from './ImeInput';
 import {
   ADMIN_EMAIL,
   CURRENT_APK_VERSION_CODE,
   CURRENT_APK_VERSION_NAME,
-  DEFAULT_APPS_UPDATE_URL,
+  DIRECT_APK_DOWNLOAD_URL,
   SUPABASE_BROADCAST_SQL,
   publishRemoteBroadcast,
   fetchAdminBroadcasts,
@@ -97,7 +98,7 @@ export function UpdateAndBroadcastOverlay({
                   type="button"
                   className="login-btn w-full"
                   style={{ justifyContent: 'center' }}
-                  onClick={() => openExternalUrl(updateInfo.apkDownloadUrl || DEFAULT_APPS_UPDATE_URL)}
+                  onClick={() => openExternalUrl(updateInfo.apkDownloadUrl || DIRECT_APK_DOWNLOAD_URL)}
                 >
                   <DownloadCloud size={18} />
                   <span>تحميل الإصدار الجديد</span>
@@ -121,14 +122,16 @@ export function DeveloperBroadcastPanel({ user, notify }) {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [versionCode, setVersionCode] = useState(CURRENT_APK_VERSION_CODE + 1);
-  const [versionName, setVersionName] = useState('3.3');
-  const [apkUrl, setApkUrl] = useState(DEFAULT_APPS_UPDATE_URL);
+  const [versionName, setVersionName] = useState('3.4');
+  const [apkUrl, setApkUrl] = useState(DIRECT_APK_DOWNLOAD_URL);
   const [sending, setSending] = useState(false);
   const [showSql, setShowSql] = useState(false);
   const [sentList, setSentList] = useState([]);
   const [loadingList, setLoadingList] = useState(false);
   const [deletingId, setDeletingId] = useState('');
-  const [userStats, setUserStats] = useState({ totalCount: 0, signedInCount: 0, todayActiveCount: 0, users: [] });
+  const [userStats, setUserStats] = useState({ totalCount: 0, signedInCount: 0, guestCount: 0, todayActiveCount: 0, users: [] });
+  const [userFilter, setUserFilter] = useState('all'); // 'all' | 'guests' | 'signed'
+  const [userSearch, setUserSearch] = useState('');
   const [loadingStats, setLoadingStats] = useState(false);
   const [targetUser, setTargetUser] = useState(null); // { clientId, email, label } | null
   const titleInputRef = useRef(null);
@@ -254,8 +257,34 @@ export function DeveloperBroadcastPanel({ user, notify }) {
   const formatUserLabel = (u) => {
     if (u.full_name && u.email) return `${u.full_name} (${u.email})`;
     if (u.email) return u.email;
-    if (u.city) return `مستخدم (${u.city})`;
-    return `جهاز #${String(u.client_id || '').slice(-6)}`;
+    const shortId = String(u.client_id || '').slice(-6) || 'جديد';
+    if (u.city) return `زائر بدون حساب • ${u.city} (#${shortId})`;
+    return `زائر بدون حساب (#${shortId})`;
+  };
+
+  const guestCount =
+    typeof userStats.guestCount === 'number'
+      ? userStats.guestCount
+      : userStats.users.filter((u) => !u.email).length;
+
+  const visibleUsers = userStats.users.filter((u) => {
+    if (userFilter === 'guests' && u.email) return false;
+    if (userFilter === 'signed' && !u.email) return false;
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return true;
+    return [u.full_name, u.email, u.city, u.client_id, u.app_version]
+      .filter(Boolean)
+      .some((v) => String(v).toLowerCase().includes(q));
+  });
+
+  const formatLastSeen = (iso) => {
+    if (!iso) return '—';
+    try {
+      const dt = new Date(iso);
+      return `${formatArabicDate(dt, { month: 'short', day: 'numeric' })} • ${formatArabicTime(dt)}`;
+    } catch {
+      return '—';
+    }
   };
 
   return (
@@ -292,33 +321,67 @@ export function DeveloperBroadcastPanel({ user, notify }) {
           </button>
         </div>
 
-        <div className="grid-3" style={{ gap: '0.45rem', marginBottom: '0.65rem' }}>
-          <div style={{ padding: '0.45rem', borderRadius: '9px', background: 'var(--bg-card)', textAlign: 'center', border: '1px solid var(--border-color)' }}>
+        <div className="grid-2" style={{ gap: '0.45rem', marginBottom: '0.65rem' }}>
+          <div style={{ padding: '0.5rem', borderRadius: '9px', background: 'var(--bg-card)', textAlign: 'center', border: '1px solid var(--border-color)' }}>
             <Users size={14} color="var(--primary)" style={{ margin: '0 auto 2px' }} />
-            <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>{userStats.totalCount}</div>
-            <small style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>إجمالي الأجهزة</small>
+            <div style={{ fontWeight: 800, fontSize: '1.08rem' }}>{userStats.totalCount}</div>
+            <small style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>إجمالي الأجهزة (الكل)</small>
           </div>
-          <div style={{ padding: '0.45rem', borderRadius: '9px', background: 'var(--bg-card)', textAlign: 'center', border: '1px solid var(--border-color)' }}>
+          <div style={{ padding: '0.5rem', borderRadius: '9px', background: 'var(--bg-card)', textAlign: 'center', border: '1px solid var(--border-color)' }}>
+            <Users size={14} color="#d97706" style={{ margin: '0 auto 2px' }} />
+            <div style={{ fontWeight: 800, fontSize: '1.08rem' }}>{guestCount}</div>
+            <small style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>زوار بدون حساب</small>
+          </div>
+          <div style={{ padding: '0.5rem', borderRadius: '9px', background: 'var(--bg-card)', textAlign: 'center', border: '1px solid var(--border-color)' }}>
             <UserCheck size={14} color="#059669" style={{ margin: '0 auto 2px' }} />
-            <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>{userStats.signedInCount}</div>
+            <div style={{ fontWeight: 800, fontSize: '1.08rem' }}>{userStats.signedInCount}</div>
             <small style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>حسابات مسجلة</small>
           </div>
-          <div style={{ padding: '0.45rem', borderRadius: '9px', background: 'var(--bg-card)', textAlign: 'center', border: '1px solid var(--border-color)' }}>
+          <div style={{ padding: '0.5rem', borderRadius: '9px', background: 'var(--bg-card)', textAlign: 'center', border: '1px solid var(--border-color)' }}>
             <Activity size={14} color="#c89b3c" style={{ margin: '0 auto 2px' }} />
-            <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>{userStats.todayActiveCount}</div>
+            <div style={{ fontWeight: 800, fontSize: '1.08rem' }}>{userStats.todayActiveCount}</div>
             <small style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>نشطون اليوم</small>
           </div>
         </div>
 
-        {userStats.users.length === 0 ? (
-          <small style={{ color: 'var(--text-muted)', display: 'block' }}>
-            لا يوجد مستخدمون مسجلون بعد — تأكد من تنفيذ كود Supabase SQL بالأسفل لتفعيل الإحصائيات.
+        <div className="pill-choice-row" style={{ marginBottom: '0.5rem' }}>
+          {[
+            { id: 'all', label: `الكل (${userStats.users.length})` },
+            { id: 'guests', label: `بدون حساب (${guestCount})` },
+            { id: 'signed', label: `مسجلون (${userStats.signedInCount})` },
+          ].map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              className={`notif-mini-pill ${userFilter === f.id ? 'active' : ''}`}
+              onClick={() => setUserFilter(f.id)}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ marginBottom: '0.55rem' }}>
+          <ImeInput
+            type="text"
+            placeholder="ابحث بالاسم، البريد، المدينة، أو رقم الجهاز..."
+            value={userSearch}
+            onChange={(val) => setUserSearch(val)}
+          />
+        </div>
+
+        {visibleUsers.length === 0 ? (
+          <small style={{ color: 'var(--text-muted)', display: 'block', padding: '0.4rem 0' }}>
+            {userStats.users.length === 0
+              ? 'لا يوجد مستخدمون مسجلون بعد — نفّذ كود Supabase SQL بالأسفل لتفعيل تسجيل جميع الزوار والأجهزة.'
+              : 'لا توجد أجهزة مطابقة للفلتر أو البحث الحالي.'}
           </small>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', maxHeight: '190px', overflowY: 'auto' }}>
-            {userStats.users.map((u) => {
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', maxHeight: '360px', overflowY: 'auto' }}>
+            {visibleUsers.map((u) => {
               const label = formatUserLabel(u);
               const isSelectedTarget = targetUser?.clientId === u.client_id;
+              const isGuest = !u.email;
               return (
                 <div
                   key={u.client_id}
@@ -327,18 +390,32 @@ export function DeveloperBroadcastPanel({ user, notify }) {
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     gap: '0.45rem',
-                    padding: '0.45rem 0.6rem',
+                    padding: '0.5rem 0.65rem',
                     borderRadius: '9px',
                     background: 'var(--bg-card)',
                     border: isSelectedTarget ? '1.5px solid var(--primary)' : '1px solid var(--border-color)',
                   }}
                 >
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: '0.78rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {label}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          fontSize: '0.66rem',
+                          fontWeight: 800,
+                          padding: '0.1rem 0.42rem',
+                          borderRadius: '999px',
+                          background: isGuest ? 'rgba(217, 119, 6, 0.14)' : 'rgba(4, 120, 87, 0.14)',
+                          color: isGuest ? '#b45309' : 'var(--primary)',
+                        }}
+                      >
+                        {isGuest ? 'بدون حساب' : 'حساب مسجل'}
+                      </span>
+                      <div style={{ fontSize: '0.78rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {label}
+                      </div>
                     </div>
                     <small style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
-                      {u.city || '—'} • v{u.app_version || CURRENT_APK_VERSION_NAME}
+                      {u.city || '—'} • v{u.app_version || CURRENT_APK_VERSION_NAME} • آخر ظهور: {formatLastSeen(u.last_seen)}
                     </small>
                   </div>
                   <button

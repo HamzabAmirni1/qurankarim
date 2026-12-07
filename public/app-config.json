@@ -1,11 +1,11 @@
 {
-  "latestVersionCode": 5,
-  "latestVersionName": "3.2",
+  "latestVersionCode": 7,
+  "latestVersionName": "3.3",
   "forceUpdate": false,
-  "apkDownloadUrl": "https://hamzaamirni.netlify.app/#apps",
-  "releaseNotes": "المساعد الإسلامي الذكي مع بطاقات الأسئلة، مشغل شريط الإشعارات، والتحميل التلقائي مع التقدم والإيقاف الفوري.",
+  "apkDownloadUrl": "https://qurankarimapp.netlify.app/QuranKarim.apk",
+  "releaseNotes": "توقيع النسخة الرسمية v3.3، تحسين مساحة التعلم والذكاء الاصطناعي بنوافذ منظمة وتأثيرات تفاعلية، واعتماد الأرقام 1234 مع إصلاح إشعار التحديث.",
   "broadcast": {
-    "id": "welcome_v32",
+    "id": "welcome_v33",
     "active": false,
     "title": "",
     "body": "",

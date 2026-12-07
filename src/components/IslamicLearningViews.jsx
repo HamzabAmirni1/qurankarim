@@ -13,6 +13,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import ImeInput from './ImeInput';
+import { formatArabicDate } from '../utils/dateLocale';
 import {
   TAJWID_LESSONS,
   LEARN_PRAYER_LESSONS,
@@ -416,7 +417,7 @@ export function IslamicQuizView() {
         category: cat,
         score,
         total: questions.length,
-        date: new Date().toLocaleDateString('ar-EG'),
+        date: formatArabicDate(new Date()),
       };
       const nextHist = [entry, ...history].slice(0, 10);
       setHistory(nextHist);

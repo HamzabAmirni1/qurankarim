@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { CircleDot, RotateCcw, CheckCircle2 } from 'lucide-react';
+import { formatArabicTime } from '../utils/dateLocale';
 
 const PRESET_DHIKR = [
   { id: 'subhanallah', label: 'سبحان الله' },
@@ -48,7 +49,7 @@ export default function TasbihView({ onAddTasbihCount }) {
         id: Date.now(),
         label: activeDhikr.label,
         count: target,
-        time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+        time: formatArabicTime(new Date()),
       };
       const nextHistory = [entry, ...history].slice(0, 15);
       setHistory(nextHistory);

@@ -20,6 +20,7 @@ import {
   CalendarClock,
   AlarmClock,
 } from 'lucide-react';
+import { formatArabicDate, formatArabicTime } from '../utils/dateLocale';
 import {
   PRAYER_KEYS,
   PRAYER_OFFSETS,
@@ -804,15 +805,12 @@ export default function NotificationCenterView({
           ) : (
             upcomingList.slice(0, 20).map((item) => {
               const dt = item.atDate || new Date(item.at);
-              const dateLabel = dt.toLocaleDateString(isFr ? 'fr-FR' : 'ar-MA', {
-                weekday: 'short',
-                month: 'short',
-                day: 'numeric',
-              });
-              const timeLabel = dt.toLocaleTimeString(isFr ? 'fr-FR' : 'ar-MA', {
-                hour: '2-digit',
-                minute: '2-digit',
-              });
+              const dateLabel = isFr
+                ? dt.toLocaleDateString('fr-FR', { weekday: 'short', month: 'short', day: 'numeric' })
+                : formatArabicDate(dt, { weekday: 'short', month: 'short', day: 'numeric' });
+              const timeLabel = isFr
+                ? dt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+                : formatArabicTime(dt);
               return (
                 <div key={item.id} className="notif-upcoming-row">
                   <div className="notif-upcoming-badge" data-cat={item.category}>

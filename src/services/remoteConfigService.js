@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { supabase } from '../supabase';
 import {
@@ -8,14 +9,47 @@ import {
   loadNotificationPrefs,
 } from '../notifications/notificationEngine';
 
-export const CURRENT_APK_VERSION_CODE = 5;
-export const CURRENT_APK_VERSION_NAME = '3.2';
+export const CURRENT_APK_VERSION_CODE = 7;
+export const CURRENT_APK_VERSION_NAME = '3.3';
 export const ADMIN_EMAIL = 'hamzaamirni451@gmail.com';
 export const DEFAULT_APPS_UPDATE_URL = 'https://hamzaamirni.netlify.app/#apps';
+export const DIRECT_APK_DOWNLOAD_URL = 'https://qurankarimapp.netlify.app/QuranKarim.apk';
 const REMOTE_CONFIG_URL = 'https://qurankarimapp.netlify.app/app-config.json';
 const SEEN_BROADCASTS_KEY = 'quran_seen_broadcasts_v1';
 const NOTIFIED_BROADCASTS_KEY = 'quran_notified_broadcasts_v1';
 const NOTIFIED_VERSION_KEY = 'quran_notified_update_ver_v1';
+
+// In-memory dismissed versions for the current app launch only (resets on next app launch)
+const dismissedUpdateVersionsThisSession = new Set();
+let cachedEffectiveVersionCode = null;
+
+export function dismissUpdateForSession(versionCode) {
+  if (versionCode !== undefined && versionCode !== null) {
+    dismissedUpdateVersionsThisSession.add(Number(versionCode));
+  }
+}
+
+export function isUpdateDismissedForSession(versionCode) {
+  return dismissedUpdateVersionsThisSession.has(Number(versionCode));
+}
+
+export async function getEffectiveApkVersionCode() {
+  if (cachedEffectiveVersionCode !== null) return cachedEffectiveVersionCode;
+  let code = CURRENT_APK_VERSION_CODE;
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const info = await CapApp.getInfo();
+      const nativeBuild = Number(info?.build || 0);
+      if (Number.isFinite(nativeBuild) && nativeBuild > code) {
+        code = nativeBuild;
+      }
+    } catch {
+      // ignore if App.getInfo unavailable
+    }
+  }
+  cachedEffectiveVersionCode = code;
+  return code;
+}
 
 export function getOrCreateClientId() {
   try {
@@ -75,7 +109,34 @@ create policy "Users can register presence" on public.app_users for insert with 
 drop policy if exists "Users can update presence" on public.app_users;
 create policy "Users can update presence" on public.app_users for update using (true);
 drop policy if exists "Admin read app users" on public.app_users;
-create policy "Admin read app users" on public.app_users for select using (auth.jwt() ->> 'email' = '${ADMIN_EMAIL}');`;
+create policy "Admin read app users" on public.app_users for select using (auth.jwt() ->> 'email' = '${ADMIN_EMAIL}');
+
+create or replace function public.upsert_app_presence(
+  p_client_id text,
+  p_user_id uuid default null,
+  p_email text default null,
+  p_full_name text default null,
+  p_city text default null,
+  p_app_version text default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.app_users (client_id, user_id, email, full_name, city, app_version, last_seen, created_at)
+  values (p_client_id, p_user_id, p_email, p_full_name, p_city, p_app_version, now(), now())
+  on conflict (client_id) do update set
+    user_id = coalesce(excluded.user_id, public.app_users.user_id),
+    email = coalesce(excluded.email, public.app_users.email),
+    full_name = coalesce(excluded.full_name, public.app_users.full_name),
+    city = coalesce(excluded.city, public.app_users.city),
+    app_version = coalesce(excluded.app_version, public.app_users.app_version),
+    last_seen = now();
+end;
+$$;
+grant execute on function public.upsert_app_presence(text, uuid, text, text, text, text) to anon, authenticated;`;
 
 function getStoredIdList(key) {
   try {
@@ -146,18 +207,42 @@ async function fireImmediateSystemNotification({ title, body, section = 'home', 
 export async function trackAppUserPresence({ user = null, city = '' } = {}) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   const clientId = getOrCreateClientId();
+  const platformTag = Capacitor.isNativePlatform() ? 'APK' : 'Web';
+  const versionLabel = `${CURRENT_APK_VERSION_NAME} (${platformTag})`;
+  const userId = user?.id || null;
+  const email = user?.email || null;
+  const fullName = user?.user_metadata?.full_name || user?.user_metadata?.name || null;
+  const cleanCity = city || null;
+
   const payload = {
     client_id: clientId,
-    user_id: user?.id || null,
-    email: user?.email || null,
-    full_name: user?.user_metadata?.full_name || user?.user_metadata?.name || null,
-    city: city || null,
-    app_version: CURRENT_APK_VERSION_NAME,
+    user_id: userId,
+    email,
+    full_name: fullName,
+    city: cleanCity,
+    app_version: versionLabel,
     last_seen: new Date().toISOString(),
   };
 
   try {
-    await supabase.from('app_users').upsert(payload, { onConflict: 'client_id' });
+    // 1. Prefer SECURITY DEFINER RPC so guest devices update reliably on repeat visits despite strict SELECT RLS
+    const { error: rpcErr } = await supabase.rpc('upsert_app_presence', {
+      p_client_id: clientId,
+      p_user_id: userId,
+      p_email: email,
+      p_full_name: fullName,
+      p_city: cleanCity,
+      p_app_version: versionLabel,
+    });
+    if (!rpcErr) return;
+
+    // 2. Fallback to direct upsert / insert if RPC has not been installed yet
+    const { error: upsertErr } = await supabase
+      .from('app_users')
+      .upsert(payload, { onConflict: 'client_id' });
+    if (upsertErr) {
+      await supabase.from('app_users').insert(payload).catch(() => {});
+    }
   } catch {
     // Table may not exist yet in Supabase; fail silently without blocking offline/startup
   }
@@ -168,17 +253,19 @@ export async function fetchAdminUsersStats() {
     .from('app_users')
     .select('*', { count: 'exact' })
     .order('last_seen', { ascending: false })
-    .limit(100);
+    .limit(1000);
 
   if (error) throw error;
   const list = Array.isArray(data) ? data : [];
   const todayPrefix = new Date().toISOString().slice(0, 10);
   const signedInCount = list.filter((u) => Boolean(u.email)).length;
+  const guestCount = list.filter((u) => !u.email).length;
   const todayActiveCount = list.filter((u) => String(u.last_seen || '').startsWith(todayPrefix)).length;
 
   return {
     totalCount: typeof count === 'number' ? count : list.length,
     signedInCount,
+    guestCount,
     todayActiveCount,
     users: list,
   };
@@ -203,6 +290,8 @@ export async function checkRemoteUpdatesAndBroadcasts({ user = null } = {}) {
   const seenIds = getStoredIdList(SEEN_BROADCASTS_KEY);
   const userEmail = user?.email ? user.email.trim().toLowerCase() : '';
   const clientId = getOrCreateClientId();
+  const effectiveVersionCode = await getEffectiveApkVersionCode();
+  const isNative = Capacitor.isNativePlatform();
 
   // 1. Check Supabase `app_broadcasts` table (supports global + targeted user notifications)
   try {
@@ -217,13 +306,18 @@ export async function checkRemoteUpdatesAndBroadcasts({ user = null } = {}) {
       for (const row of data) {
         if (!matchesTargetAudience(row, userEmail, clientId)) continue;
 
-        if (row.kind === 'update' && Number(row.version_code || 0) > CURRENT_APK_VERSION_CODE && !updateInfo) {
+        if (
+          isNative &&
+          row.kind === 'update' &&
+          Number(row.version_code || 0) > effectiveVersionCode &&
+          !updateInfo
+        ) {
           updateInfo = {
             versionCode: Number(row.version_code),
             versionName: row.version_name || 'جديد',
             releaseNotes: row.body || '',
             title: row.title || 'يتوفر تحديث جديد لتطبيق القرآن الكريم',
-            apkDownloadUrl: row.apk_url || DEFAULT_APPS_UPDATE_URL,
+            apkDownloadUrl: row.apk_url || DIRECT_APK_DOWNLOAD_URL,
             forceUpdate: Boolean(row.force_update),
           };
         } else if (row.kind !== 'update' && !announcement && !seenIds.includes(row.id)) {
@@ -247,13 +341,17 @@ export async function checkRemoteUpdatesAndBroadcasts({ user = null } = {}) {
     const res = await fetch(`${REMOTE_CONFIG_URL}?t=${Date.now()}`, { cache: 'no-store' });
     if (res.ok) {
       const cfg = await res.json();
-      if (!updateInfo && Number(cfg.latestVersionCode || 0) > CURRENT_APK_VERSION_CODE) {
+      if (
+        isNative &&
+        !updateInfo &&
+        Number(cfg.latestVersionCode || 0) > effectiveVersionCode
+      ) {
         updateInfo = {
           versionCode: Number(cfg.latestVersionCode),
           versionName: cfg.latestVersionName || 'جديد',
           releaseNotes: cfg.releaseNotes || '',
           title: 'يتوفر تحديث جديد لتطبيق القرآن الكريم',
-          apkDownloadUrl: cfg.apkDownloadUrl || DEFAULT_APPS_UPDATE_URL,
+          apkDownloadUrl: cfg.apkDownloadUrl || DIRECT_APK_DOWNLOAD_URL,
           forceUpdate: Boolean(cfg.forceUpdate),
         };
       }
@@ -270,18 +368,23 @@ export async function checkRemoteUpdatesAndBroadcasts({ user = null } = {}) {
     // ignore network errors
   }
 
-  // Trigger Android notification once per update version & once per unseen announcement
-  if (updateInfo) {
+  // Trigger Android notification once per genuinely newer update version
+  if (updateInfo && updateInfo.versionCode > effectiveVersionCode) {
     const lastNotifiedVer = Number(localStorage.getItem(NOTIFIED_VERSION_KEY) || 0);
     if (updateInfo.versionCode > lastNotifiedVer) {
       localStorage.setItem(NOTIFIED_VERSION_KEY, String(updateInfo.versionCode));
       await fireImmediateSystemNotification({
         title: `تحديث جديد (${updateInfo.versionName}) لتطبيق القرآن الكريم ✨`,
-        body: updateInfo.releaseNotes || 'نسخة جديدة متاحة الآن — اضغط للتحديث من صفحة التطبيق.',
+        body: updateInfo.releaseNotes || 'نسخة جديدة متاحة الآن — اضغط للتحديث.',
         section: 'home',
         tagId: 951000 + (updateInfo.versionCode % 900),
       });
     }
+  }
+
+  // Respect "لاحقاً" dismissal for the remainder of the current app session
+  if (updateInfo && !updateInfo.forceUpdate && isUpdateDismissedForSession(updateInfo.versionCode)) {
+    updateInfo = null;
   }
 
   if (announcement && !wasBroadcastNotified(announcement.id)) {
@@ -324,8 +427,8 @@ export async function publishRemoteBroadcast({
   body,
   kind = 'broadcast',
   versionCode = CURRENT_APK_VERSION_CODE + 1,
-  versionName = '3.3',
-  apkUrl = DEFAULT_APPS_UPDATE_URL,
+  versionName = '3.4',
+  apkUrl = DIRECT_APK_DOWNLOAD_URL,
   forceUpdate = false,
   targetEmail = null,
   targetClientId = null,

@@ -1,5 +1,6 @@
 import React from 'react';
 import { CheckSquare, CheckCircle2, HeartHandshake } from 'lucide-react';
+import { formatArabicDate } from '../utils/dateLocale';
 
 const IBADAH_ITEMS = [
   { key: 'fajr', label: 'صلاة الفجر', group: 'الصلوات الخمس' },
@@ -28,7 +29,7 @@ export default function IbadahTrackerView({ ibadahLog, onToggleIbadah }) {
     const done = IBADAH_ITEMS.filter((item) => dayObj[item.key]).length;
     return {
       key,
-      label: d.toLocaleDateString('ar-EG', { weekday: 'short' }),
+      label: formatArabicDate(d, { weekday: 'short' }),
       pct: Math.round((done / IBADAH_ITEMS.length) * 100),
     };
   });

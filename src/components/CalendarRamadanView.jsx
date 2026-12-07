@@ -3,6 +3,7 @@ import { Calendar, Moon, Award, CheckCircle, Plus, Trash2, Info } from 'lucide-r
 import ImeInput from './ImeInput';
 import { ISLAMIC_EVENTS } from '../data/islamicContent';
 import { CHALLENGES_DATA } from '../data/challenges';
+import { formatHijriDate, toLatinDigits } from '../utils/dateLocale';
 
 export function HijriCalendarView({ hijriDateStr, notify }) {
   const [monthOffset, setMonthOffset] = useState(0);
@@ -14,15 +15,7 @@ export function HijriCalendarView({ hijriDateStr, notify }) {
 
   const targetDate = new Date();
   targetDate.setMonth(targetDate.getMonth() + monthOffset);
-  let monthLabel = '';
-  try {
-    monthLabel = new Intl.DateTimeFormat('ar-SA-u-ca-islamic', {
-      month: 'long',
-      year: 'numeric',
-    }).format(targetDate);
-  } catch {
-    monthLabel = hijriDateStr;
-  }
+  const monthLabel = formatHijriDate(targetDate, { month: 'long', year: 'numeric' }) || toLatinDigits(hijriDateStr);
 
   const addReminder = () => {
     if (!noteTitle.trim()) return;

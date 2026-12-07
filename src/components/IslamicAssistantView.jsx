@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import axios from 'axios';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   Bot,
   Sparkles,
@@ -28,11 +29,14 @@ import {
   Eye,
   EyeOff,
   Layers,
+  Loader2,
+  X,
 } from 'lucide-react';
 import SurahPickerModal from './SurahPickerModal';
 import ImeInput from './ImeInput';
 import { VERIFIED_HADITHS } from '../data/islamicContent';
 import { shareTextContent } from '../mobile';
+import { formatArabicDate, formatArabicTime, toLatinDigits } from '../utils/dateLocale';
 import {
   MAX_AI_MESSAGE_LENGTH,
   loadAiSettings,
@@ -90,17 +94,28 @@ const LEARNING_TOPICS = [
   { id: 'seerah', title: 'مختصر السيرة النبوية والأخلاق', prompt: 'قدّم لي ملخصاً لأهم محطات السيرة النبوية العطرة والدروس الأخلاقية المستفادة منها.' },
 ];
 
+const MotionDiv = motion.div;
+
+function triggerTapHaptic() {
+  try {
+    navigator.vibrate?.(12);
+  } catch {
+    // ignore unsupported environments
+  }
+}
+
 function formatAiTimestamp(iso) {
   if (!iso) return '';
   try {
-    return new Date(iso).toLocaleDateString('ar-MA', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const d = new Date(iso);
+    return `${formatArabicDate(d, { month: 'short', day: 'numeric' })} • ${formatArabicTime(d)}`;
   } catch {
     return '';
   }
 }
 
 function renderInlineMarkdown(line) {
-  const parts = String(line || '').split(/(\*\*[^*]+\*\*)/g);
+  const parts = String(toLatinDigits(line || '')).split(/(\*\*[^*]+\*\*)/g);
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return <strong key={idx}>{part.slice(2, -2)}</strong>;
@@ -109,46 +124,163 @@ function renderInlineMarkdown(line) {
   });
 }
 
-function FormattedAiText({ text }) {
+function parseStructuredSections(text) {
   const lines = String(text || '').split(/\r?\n/);
-  return (
-    <div className="ai-formatted-text" dir="auto">
-      {lines.map((rawLine, idx) => {
-        const line = rawLine.trim();
-        if (!line) {
-          return <div key={idx} className="ai-md-spacer" />;
-        }
-        if (/^#{1,4}\s+/.test(line)) {
-          const cleanHeading = line.replace(/^#{1,4}\s+/, '').replace(/\*\*/g, '');
+  const sections = [];
+  let current = { title: '', blocks: [] };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    if (/^#{1,4}\s+/.test(line)) {
+      if (current.title || current.blocks.length > 0) {
+        sections.push(current);
+      }
+      current = {
+        title: toLatinDigits(line.replace(/^#{1,4}\s+/, '').replace(/\*\*/g, '')),
+        blocks: [],
+      };
+    } else if (/^>\s*/.test(line)) {
+      current.blocks.push({ type: 'quote', content: line.replace(/^>\s*/, '') });
+    } else if (/^[-*•]\s+/.test(line)) {
+      current.blocks.push({ type: 'bullet', content: line.replace(/^[-*•]\s+/, '') });
+    } else {
+      const numMatch = line.match(/^(\d+)[.)-]\s+(.+)$/);
+      if (numMatch) {
+        current.blocks.push({
+          type: 'step',
+          num: toLatinDigits(numMatch[1]),
+          content: numMatch[2],
+        });
+      } else if (line.startsWith('«') && line.endsWith('»') && line.length > 6) {
+        current.blocks.push({ type: 'quote', content: line });
+      } else {
+        current.blocks.push({ type: 'paragraph', content: line });
+      }
+    }
+  }
+
+  if (current.title || current.blocks.length > 0) {
+    sections.push(current);
+  }
+  return sections;
+}
+
+function FormattedAiText({ text }) {
+  const sections = useMemo(() => parseStructuredSections(text), [text]);
+  const hasMultipleSections = sections.length > 1 || (sections.length === 1 && Boolean(sections[0].title));
+
+  if (!hasMultipleSections && sections.length === 1) {
+    return (
+      <div className="ai-formatted-text" dir="auto">
+        {sections[0].blocks.map((blk, bIdx) => {
+          if (blk.type === 'quote') {
+            return (
+              <div key={bIdx} className="ai-quote-callout">
+                {renderInlineMarkdown(blk.content)}
+              </div>
+            );
+          }
+          if (blk.type === 'step') {
+            return (
+              <div key={bIdx} className="ai-step-row">
+                <span className="ai-step-num">{blk.num}</span>
+                <span>{renderInlineMarkdown(blk.content)}</span>
+              </div>
+            );
+          }
+          if (blk.type === 'bullet') {
+            return (
+              <div key={bIdx} className="ai-md-li">
+                <span className="ai-md-dot">•</span>
+                <span>{renderInlineMarkdown(blk.content)}</span>
+              </div>
+            );
+          }
           return (
-            <h4 key={idx} className="ai-md-heading">
-              {cleanHeading}
-            </h4>
-          );
-        }
-        if (/^[-*•]\s+/.test(line)) {
-          const itemBody = line.replace(/^[-*•]\s+/, '');
-          return (
-            <div key={idx} className="ai-md-li">
-              <span className="ai-md-dot">•</span>
-              <span>{renderInlineMarkdown(itemBody)}</span>
-            </div>
-          );
-        }
-        if (/^\d+[.)]\s+/.test(line)) {
-          return (
-            <p key={idx} className="ai-md-p">
-              {renderInlineMarkdown(line)}
+            <p key={bIdx} className="ai-md-p">
+              {renderInlineMarkdown(blk.content)}
             </p>
           );
-        }
-        return (
-          <p key={idx} className="ai-md-p">
-            {renderInlineMarkdown(line)}
-          </p>
-        );
-      })}
+        })}
+      </div>
+    );
+  }
+
+  return (
+    <div className="ai-structured-sections" dir="auto">
+      {sections.map((sec, sIdx) => (
+        <div key={sIdx} className={`ai-section-card ${sec.title ? '' : 'intro'}`}>
+          {sec.title && (
+            <div className="ai-section-heading">
+              <span className="ai-section-index">{sIdx + 1}</span>
+              <h4>{sec.title}</h4>
+            </div>
+          )}
+          <div className="ai-section-body">
+            {sec.blocks.map((blk, bIdx) => {
+              if (blk.type === 'quote') {
+                return (
+                  <div key={bIdx} className="ai-quote-callout">
+                    {renderInlineMarkdown(blk.content)}
+                  </div>
+                );
+              }
+              if (blk.type === 'step') {
+                return (
+                  <div key={bIdx} className="ai-step-row">
+                    <span className="ai-step-num">{blk.num}</span>
+                    <span>{renderInlineMarkdown(blk.content)}</span>
+                  </div>
+                );
+              }
+              if (blk.type === 'bullet') {
+                return (
+                  <div key={bIdx} className="ai-md-li">
+                    <span className="ai-md-dot">•</span>
+                    <span>{renderInlineMarkdown(blk.content)}</span>
+                  </div>
+                );
+              }
+              return (
+                <p key={bIdx} className="ai-md-p">
+                  {renderInlineMarkdown(blk.content)}
+                </p>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </div>
+  );
+}
+
+function AiLoadingWindow({ title, subtitle }) {
+  return (
+    <MotionDiv
+      className="ai-loading-window"
+      initial={{ opacity: 0, y: 10, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: -6, scale: 0.98 }}
+      transition={{ duration: 0.22 }}
+    >
+      <div className="ai-loading-window-head">
+        <div className="ai-loading-spinner-ring">
+          <Loader2 size={18} className="spin" />
+        </div>
+        <div className="ai-loading-window-meta">
+          <strong>{title}</strong>
+          {subtitle && <span>{subtitle}</span>}
+        </div>
+      </div>
+      <div className="ai-skeleton-stack">
+        <div className="ai-skeleton-line wide" />
+        <div className="ai-skeleton-line medium" />
+        <div className="ai-skeleton-box" />
+        <div className="ai-skeleton-line short" />
+      </div>
+    </MotionDiv>
   );
 }
 
@@ -281,8 +413,10 @@ export default function IslamicAssistantView({
   const [hadithLoading, setHadithLoading] = useState(false);
 
   // Learning & Quiz State
+  const [activeLearnTopic, setActiveLearnTopic] = useState(null);
   const [learnLessonReply, setLearnLessonReply] = useState('');
   const [learnLoading, setLearnLoading] = useState(false);
+  const learnOutputRef = useRef(null);
   const [quizCategory, setQuizCategory] = useState(QUIZ_CATEGORIES[0]);
   const [quizDifficulty, setQuizDifficulty] = useState('متوسط');
   const [quizQuestions, setQuizQuestions] = useState([]);
@@ -602,11 +736,13 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
   const handleSearchHadithAi = async () => {
     const q = hadithQuery.trim();
     if (!q) return;
+    triggerTapHaptic();
     if (!isOnline) {
       setHadithAiReply('يرجى الاتصال بالإنترنت للبحث عن حديث عبر الذكاء الاصطناعي. يمكنك تصفح الأحاديث الموثقة أدناه بدون إنترنت.');
       return;
     }
     setHadithLoading(true);
+    setHadithAiReply('');
     try {
       const res = await askIslamicAssistant({
         prompt: `أعطني توثيقاً وشرحاً لهذا الحديث أو الموضوع: "${q}" مع ذكر النص العربي والترجمة والكتاب ورقم الحديث ودرجة الصحة والشرح، والتنبيه بوضوح إن لم يتوفر توثيق جازم.`,
@@ -623,18 +759,25 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
     }
   };
 
-  const handleLoadLearningTopic = async (topic) => {
+  const handleLoadLearningTopic = async (topic, forceRefresh = false) => {
+    triggerTapHaptic();
+    setActiveLearnTopic(topic);
     if (!isOnline) {
-      setLearnLessonReply('يلزم اتصال بالإنترنت لتوليد الدرس المخصص، ويمكنك استخدام أقسام التجويد وتعليم الصلاة المتوفرة محلياً.');
+      setLearnLessonReply('## يلزم اتصال بالإنترنت\n- يمكنك حالياً تصفح أقسام التجويد وتعليم الصلاة المتوفرة محلياً بدون إنترنت.');
       return;
     }
     setLearnLoading(true);
+    setLearnLessonReply('');
+    requestAnimationFrame(() => {
+      learnOutputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
     try {
       const res = await askIslamicAssistant({
         prompt: topic.prompt,
         history: [],
         settings,
-        mode: 'chat',
+        mode: 'lesson',
+        useCache: !forceRefresh,
       });
       setLearnLessonReply(res.text);
       setQuota(getQuotaStatus(settings.dailyLimit));
@@ -646,6 +789,7 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
   };
 
   const handleGenerateQuiz = async () => {
+    triggerTapHaptic();
     setQuizLoading(true);
     setQuizSubmitted(false);
     setQuizAnswers({});
@@ -985,13 +1129,10 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
           })}
 
           {sending && (
-            <div className="ai-bubble assistant">
-              <div className="ai-typing-dots">
-                <span />
-                <span />
-                <span />
-              </div>
-            </div>
+            <AiLoadingWindow
+              title="المساعد يحضّر الإجابة..."
+              subtitle="يرتّب الشرح في نقاط منظمة وموثوقة"
+            />
           )}
 
           {errorBanner && (
@@ -1105,7 +1246,13 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
 
       {/* TAB 2: QURAN EXPLAINER */}
       {tab === 'quran' && (
-        <div className="notif-section-list">
+        <MotionDiv
+          key="tab-quran"
+          className="notif-section-list"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22 }}
+        >
           <div className="card">
             <h3 style={{ marginBottom: '0.75rem' }}>فهم وتدبّر آية من القرآن الكريم</h3>
             <div className="grid-2">
@@ -1172,8 +1319,20 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
             </div>
           )}
 
+          {qLoading && !qAiExplanation && (
+            <AiLoadingWindow
+              title="جاري جلب الآية وتحضير التفسير الميسر..."
+              subtitle="تنظيم المعاني والدروس والمصادر المعتمدة"
+            />
+          )}
+
           {qAiExplanation && (
-            <div className="card">
+            <MotionDiv
+              className="card"
+              initial={{ opacity: 0, y: 10, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.24 }}
+            >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
                 <span className="ai-source-badge ai">الشرح والدروس (توليد بالذكاء الاصطناعي)</span>
                 <div className="ai-bubble-actions">
@@ -1186,14 +1345,20 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
                 </div>
               </div>
               <FormattedAiText text={qAiExplanation} />
-            </div>
+            </MotionDiv>
           )}
-        </div>
+        </MotionDiv>
       )}
 
       {/* TAB 3: HADITHS & SOURCES */}
       {tab === 'hadith' && (
-        <div className="notif-section-list">
+        <MotionDiv
+          key="tab-hadith"
+          className="notif-section-list"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22 }}
+        >
           <div className="card">
             <h3 style={{ marginBottom: '0.6rem' }}>البحث عن الأحاديث والتحقق من المصادر</h3>
             <div className="city-input-group">
@@ -1215,8 +1380,20 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
             </div>
           </div>
 
-          {hadithAiReply && (
-            <div className="card">
+          {hadithLoading && (
+            <AiLoadingWindow
+              title="جاري البحث وتوثيق الحديث..."
+              subtitle="التحقق من النص والمصدر ودرجة الصحة"
+            />
+          )}
+
+          {!hadithLoading && hadithAiReply && (
+            <MotionDiv
+              className="card"
+              initial={{ opacity: 0, y: 10, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.24 }}
+            >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
                 <span className="ai-source-badge ai">تحليل الحديث والتخريج</span>
                 <div className="ai-bubble-actions">
@@ -1229,7 +1406,7 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
                 </div>
               </div>
               <FormattedAiText text={hadithAiReply} />
-            </div>
+            </MotionDiv>
           )}
 
           <div className="card">
@@ -1257,15 +1434,28 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
               )}
             </div>
           </div>
-        </div>
+        </MotionDiv>
       )}
 
       {/* TAB 4: LEARNING & SMART AI QUIZ */}
       {tab === 'learn' && (
-        <div className="notif-section-list">
+        <MotionDiv
+          key="tab-learn"
+          className="notif-section-list"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22 }}
+        >
           <div className="card">
-            <h3 style={{ marginBottom: '0.6rem' }}>مساحة التعلم المخصص</h3>
-            <div className="pill-choice-row" style={{ marginBottom: '0.8rem' }}>
+            <div className="ai-learning-header-row">
+              <div>
+                <h3 style={{ marginBottom: '0.2rem' }}>مساحة التعلم المخصص</h3>
+                <small style={{ color: 'var(--text-muted)', fontSize: '0.77rem' }}>
+                  اختر مستواك ثم اضغط على أي درس لفتحه منظماً في بطاقات سهلة القراءة
+                </small>
+              </div>
+            </div>
+            <div className="pill-choice-row" style={{ margin: '0.65rem 0 0.85rem' }}>
               {[
                 { id: 'beginner', label: 'مبتدئ' },
                 { id: 'intermediate', label: 'متوسط' },
@@ -1275,31 +1465,110 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
                   key={lvl.id}
                   type="button"
                   className={`surah-filter-pill ${settings.knowledgeLevel === lvl.id ? 'active' : ''}`}
-                  onClick={() => handleUpdateSettings({ knowledgeLevel: lvl.id })}
+                  onClick={() => {
+                    triggerTapHaptic();
+                    handleUpdateSettings({ knowledgeLevel: lvl.id });
+                  }}
                 >
                   {lvl.label}
                 </button>
               ))}
             </div>
             <div className="ai-learning-grid">
-              {LEARNING_TOPICS.map((tp) => (
-                <button
-                  key={tp.id}
-                  type="button"
-                  className="ai-learning-btn"
-                  disabled={learnLoading}
-                  onClick={() => handleLoadLearningTopic(tp)}
-                >
-                  <GraduationCap size={16} />
-                  <span>{tp.title}</span>
-                </button>
-              ))}
+              {LEARNING_TOPICS.map((tp) => {
+                const isSelected = activeLearnTopic?.id === tp.id;
+                const isBusyThis = learnLoading && isSelected;
+                return (
+                  <button
+                    key={tp.id}
+                    type="button"
+                    className={`ai-learning-btn ${isSelected ? 'active' : ''} ${isBusyThis ? 'loading' : ''}`}
+                    disabled={learnLoading}
+                    onClick={() => handleLoadLearningTopic(tp)}
+                  >
+                    <span className="ai-learning-icon-wrap">
+                      {isBusyThis ? <Loader2 size={17} className="spin" /> : <GraduationCap size={17} />}
+                    </span>
+                    <span className="ai-learning-btn-text">
+                      <strong>{tp.title}</strong>
+                      {isBusyThis && <small>جاري تجهيز الدرس الآن...</small>}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-            {learnLessonReply && (
-              <div className="ai-lesson-output">
-                <FormattedAiText text={learnLessonReply} />
-              </div>
-            )}
+
+            <div ref={learnOutputRef}>
+              <AnimatePresence mode="wait">
+                {learnLoading && (
+                  <AiLoadingWindow
+                    key="learn-loading"
+                    title={`جاري إعداد درس: ${activeLearnTopic?.title || ''}`}
+                    subtitle={`حسب المستوى (${
+                      settings.knowledgeLevel === 'advanced'
+                        ? 'متقدم'
+                        : settings.knowledgeLevel === 'intermediate'
+                        ? 'متوسط'
+                        : 'مبتدئ'
+                    }) — تنظيم الدرس في بطاقات واضحة`}
+                  />
+                )}
+
+                {!learnLoading && learnLessonReply && (
+                  <MotionDiv
+                    key={`learn-window-${activeLearnTopic?.id || 'res'}`}
+                    className="ai-lesson-window"
+                    initial={{ opacity: 0, y: 14, scale: 0.975 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -8, scale: 0.98 }}
+                    transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+                  >
+                    <div className="ai-lesson-window-header">
+                      <div className="ai-lesson-window-title">
+                        <span className="ai-source-badge ai">
+                          {settings.knowledgeLevel === 'advanced'
+                            ? 'المستوى: متقدم'
+                            : settings.knowledgeLevel === 'intermediate'
+                            ? 'المستوى: متوسط'
+                            : 'المستوى: مبتدئ'}
+                        </span>
+                        <h4>{activeLearnTopic?.title || 'الدرس التعليمي'}</h4>
+                      </div>
+                      <div className="ai-bubble-actions">
+                        <button
+                          type="button"
+                          onClick={() => activeLearnTopic && handleLoadLearningTopic(activeLearnTopic, true)}
+                          title="إعادة الشرح"
+                        >
+                          <RotateCcw size={14} />
+                        </button>
+                        <button type="button" onClick={() => handleCopyText(learnLessonReply)} title="نسخ">
+                          <Copy size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleShareReply(`${activeLearnTopic?.title || ''}\n\n${learnLessonReply}`)}
+                          title="مشاركة"
+                        >
+                          <Share2 size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLearnLessonReply('');
+                            setActiveLearnTopic(null);
+                          }}
+                          title="إغلاق الدرس"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    </div>
+                    <FormattedAiText text={learnLessonReply} />
+                  </MotionDiv>
+                )}
+              </AnimatePresence>
+            </div>
           </div>
 
           {/* Smart AI Quiz */}
@@ -1348,8 +1617,20 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
               <span>{quizLoading ? 'جاري إعداد الأسئلة...' : 'إنشاء اختبار ذكي (5 أسئلة)'}</span>
             </button>
 
-            {quizQuestions.length > 0 && (
-              <div className="ai-quiz-list">
+            {quizLoading && (
+              <AiLoadingWindow
+                title={`جاري إعداد اختبار: ${quizCategory}`}
+                subtitle="تحضير 5 أسئلة تفاعلية متدرجة..."
+              />
+            )}
+
+            {!quizLoading && quizQuestions.length > 0 && (
+              <MotionDiv
+                className="ai-quiz-list"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.24 }}
+              >
                 {quizQuestions.map((q, idx) => (
                   <div key={q.id} className="notif-item-card">
                     <h4>{idx + 1}. {q.question}</h4>
@@ -1399,7 +1680,7 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
                     </span>
                   </div>
                 )}
-              </div>
+              </MotionDiv>
             )}
 
             {quizHistory.length > 0 && (
@@ -1419,12 +1700,18 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
               </div>
             )}
           </div>
-        </div>
+        </MotionDiv>
       )}
 
       {/* TAB 5: ASSISTANT SETTINGS & RELIABILITY */}
       {tab === 'settings' && (
-        <div className="notif-section-list">
+        <MotionDiv
+          key="tab-settings"
+          className="notif-section-list"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22 }}
+        >
           <div className="card">
             <h3 style={{ marginBottom: '0.75rem' }}>تخصيص المساعد الإسلامي الذكي</h3>
             <label className="label">لغة الرد المفضلة</label>
@@ -1540,7 +1827,7 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
               </div>
             </div>
           </div>
-        </div>
+        </MotionDiv>
       )}
     </div>
   );

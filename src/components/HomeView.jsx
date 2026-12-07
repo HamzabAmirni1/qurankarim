@@ -19,6 +19,7 @@ import {
   DownloadCloud,
 } from 'lucide-react';
 import { DAILY_VERSES, VERIFIED_HADITHS } from '../data/islamicContent';
+import { formatArabicDate, toLatinDigits } from '../utils/dateLocale';
 import { CHALLENGES_DATA } from '../data/challenges';
 import { isNativePlatform } from '../mobile';
 import { DEFAULT_APPS_UPDATE_URL } from '../services/remoteConfigService';
@@ -124,7 +125,7 @@ export default function HomeView({
 }) {
   const hour = new Date().getHours();
   const greetingText = hour < 17 ? t(language, 'greetingMorning') : t(language, 'greetingEvening');
-  const gregorianDate = new Date().toLocaleDateString('ar-EG', {
+  const gregorianDate = formatArabicDate(new Date(), {
     weekday: 'long',
     year: 'numeric',
     month: 'long',
@@ -209,7 +210,7 @@ export default function HomeView({
           {hijriDateStr && (
             <>
               <span>•</span>
-              <span className="home-hijri-pill">{hijriDateStr}</span>
+              <span className="home-hijri-pill">{toLatinDigits(hijriDateStr)}</span>
             </>
           )}
         </div>

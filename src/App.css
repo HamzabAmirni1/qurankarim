@@ -4927,3 +4927,399 @@ body[data-theme='dark'] .bookmark-jump-pill {
   text-decoration: none;
   box-shadow: 0 4px 14px rgba(4, 120, 87, 0.25);
 }
+
+/* =========================================================
+   Window Transitions, Tactile Reactions & AI Learning UI
+   ========================================================= */
+@keyframes windowStageEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.988);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modalWindowPop {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes aiShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@keyframes spinRotate {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.spin {
+  animation: spinRotate 0.9s linear infinite;
+}
+
+.section-window-stage {
+  animation: windowStageEnter 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.modal-card,
+.reciter-picker-sheet {
+  animation: modalWindowPop 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Global tactile click / tap feedback across interactive controls */
+.login-btn,
+.surah-filter-pill,
+.notif-subtab-btn,
+.notif-mini-pill,
+.setting-action-pill,
+.setting-secondary-btn,
+.setting-danger-btn,
+.home-action-card,
+.surah-card,
+.ai-learning-btn,
+.ai-suggestion-pill,
+.ai-quiz-opt,
+.ai-qa-opt-btn,
+.ai-qa-reveal-btn,
+.bottom-nav-item,
+.drawer-nav-item,
+.header-icon-btn,
+.drawer-apk-install-cta,
+.themed-picker-trigger {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.2s ease,
+              background-color 0.2s ease,
+              border-color 0.2s ease,
+              opacity 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.login-btn:active,
+.surah-filter-pill:active,
+.notif-subtab-btn:active,
+.notif-mini-pill:active,
+.setting-action-pill:active,
+.setting-secondary-btn:active,
+.setting-danger-btn:active,
+.home-action-card:active,
+.surah-card:active,
+.ai-learning-btn:active:not(:disabled),
+.ai-suggestion-pill:active,
+.ai-quiz-opt:active:not(:disabled),
+.ai-qa-opt-btn:active,
+.ai-qa-reveal-btn:active,
+.bottom-nav-item:active,
+.drawer-nav-item:active,
+.header-icon-btn:active,
+.drawer-apk-install-cta:active,
+.themed-picker-trigger:active {
+  transform: scale(0.965);
+}
+
+.home-action-card:hover,
+.surah-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(4, 120, 87, 0.11);
+}
+
+/* Learning Space Interactive Cards */
+.ai-learning-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ai-learning-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.72rem 0.85rem;
+  border-radius: 1rem;
+  border: 1.5px solid var(--border-color);
+  background: var(--input-bg);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.83rem;
+  font-weight: 700;
+  text-align: right;
+  cursor: pointer;
+}
+
+.ai-learning-btn:hover:not(:disabled) {
+  border-color: rgba(4, 120, 87, 0.45);
+  background: rgba(4, 120, 87, 0.06);
+  transform: translateY(-1px);
+}
+
+.ai-learning-btn.active {
+  border-color: var(--primary);
+  background: linear-gradient(135deg, rgba(4, 120, 87, 0.14), rgba(200, 155, 60, 0.09));
+  box-shadow: 0 6px 16px rgba(4, 120, 87, 0.14);
+}
+
+.ai-learning-btn.loading {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(4, 120, 87, 0.14);
+}
+
+.ai-learning-btn:disabled:not(.loading) {
+  opacity: 0.62;
+  cursor: wait;
+}
+
+.ai-learning-icon-wrap {
+  width: 34px;
+  height: 34px;
+  border-radius: 0.75rem;
+  background: rgba(4, 120, 87, 0.12);
+  color: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ai-learning-btn.active .ai-learning-icon-wrap {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.ai-learning-btn-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.ai-learning-btn-text strong {
+  font-size: 0.83rem;
+  line-height: 1.45;
+}
+
+.ai-learning-btn-text small {
+  font-size: 0.71rem;
+  color: var(--primary);
+  font-weight: 700;
+}
+
+/* AI Loading Skeleton Window */
+.ai-loading-window {
+  margin-top: 0.9rem;
+  padding: 1rem;
+  border-radius: 1.15rem;
+  background: linear-gradient(145deg, rgba(4, 120, 87, 0.09), rgba(200, 155, 60, 0.06));
+  border: 1.5px solid rgba(4, 120, 87, 0.25);
+  box-shadow: 0 10px 28px rgba(4, 120, 87, 0.08);
+}
+
+.ai-loading-window-head {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-bottom: 0.85rem;
+}
+
+.ai-loading-spinner-ring {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #065f46, #047857);
+  color: #fde68a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(4, 120, 87, 0.28);
+}
+
+.ai-loading-window-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.ai-loading-window-meta strong {
+  font-size: 0.9rem;
+  color: var(--primary);
+}
+
+.ai-loading-window-meta span {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.ai-skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.ai-skeleton-line,
+.ai-skeleton-box {
+  border-radius: 0.6rem;
+  background: linear-gradient(
+    90deg,
+    rgba(4, 120, 87, 0.08) 25%,
+    rgba(4, 120, 87, 0.18) 50%,
+    rgba(4, 120, 87, 0.08) 75%
+  );
+  background-size: 200% 100%;
+  animation: aiShimmer 1.35s infinite linear;
+}
+
+.ai-skeleton-line { height: 12px; }
+.ai-skeleton-line.wide { width: 92%; }
+.ai-skeleton-line.medium { width: 74%; }
+.ai-skeleton-line.short { width: 52%; }
+.ai-skeleton-box { height: 52px; border-radius: 0.85rem; }
+
+/* Organized Lesson Output Window & Section Cards */
+.ai-lesson-window {
+  margin-top: 0.95rem;
+  padding: 1rem;
+  border-radius: 1.2rem;
+  background: var(--bg-card);
+  border: 1.5px solid rgba(4, 120, 87, 0.28);
+  box-shadow: 0 12px 30px rgba(4, 120, 87, 0.1);
+}
+
+.ai-lesson-window-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  padding-bottom: 0.75rem;
+  margin-bottom: 0.85rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.ai-lesson-window-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  flex: 1;
+  min-width: 180px;
+}
+
+.ai-lesson-window-title h4 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.ai-structured-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 0.72rem;
+}
+
+.ai-section-card {
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 0.95rem;
+  padding: 0.8rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  transition: border-color 0.2s ease, transform 0.18s ease;
+}
+
+.ai-section-card.intro {
+  background: linear-gradient(135deg, rgba(4, 120, 87, 0.06), rgba(200, 155, 60, 0.05));
+  border-color: rgba(4, 120, 87, 0.2);
+}
+
+.ai-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.38rem;
+  border-bottom: 1px dashed rgba(4, 120, 87, 0.2);
+}
+
+.ai-section-index {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #047857, #065f46);
+  color: #ffffff;
+  font-size: 0.74rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ai-section-heading h4 {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--primary);
+}
+
+.ai-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  line-height: 1.75;
+}
+
+.ai-quote-callout {
+  background: linear-gradient(135deg, rgba(4, 120, 87, 0.09), rgba(200, 155, 60, 0.08));
+  border-inline-start: 3.5px solid #c89b3c;
+  border-radius: 0.72rem;
+  padding: 0.62rem 0.85rem;
+  font-family: 'Amiri Quran', 'Amiri', serif;
+  font-size: 1.02rem;
+  line-height: 1.85;
+  color: var(--text-main);
+}
+
+.ai-step-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.22rem 0;
+}
+
+.ai-step-num {
+  min-width: 22px;
+  height: 22px;
+  border-radius: 0.48rem;
+  background: rgba(4, 120, 87, 0.14);
+  color: var(--primary);
+  font-size: 0.75rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 0.18rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .section-window-stage,
+  .modal-card,
+  .reciter-picker-sheet,
+  .ai-skeleton-line,
+  .ai-skeleton-box,
+  .spin {
+    animation: none !important;
+  }
+}

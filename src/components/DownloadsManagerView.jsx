@@ -15,6 +15,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { formatBytes } from '../services/downloadManager';
+import { formatArabicDate } from '../utils/dateLocale';
 
 export default function DownloadsManagerView({
   downloadedEntries = [],
@@ -184,7 +185,7 @@ export default function DownloadsManagerView({
                   <p>{item.reciterName}</p>
                   <span>
                     {formatBytes(item.sizeBytes)} •{' '}
-                    {item.downloadedAt ? new Date(item.downloadedAt).toLocaleDateString('ar-MA') : 'متوفر محلياً ✓'}
+                    {item.downloadedAt ? formatArabicDate(item.downloadedAt) : 'متوفر محلياً ✓'}
                   </span>
                 </div>
                 <button

@@ -49,10 +49,14 @@ import { App as CapApp } from '@capacitor/app';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { UpdateAndBroadcastOverlay } from './components/UpdateAndBroadcastModal';
 import {
+  CURRENT_APK_VERSION_NAME,
   checkRemoteUpdatesAndBroadcasts,
+  dismissUpdateForSession,
+  isUpdateDismissedForSession,
   markBroadcastSeen,
   trackAppUserPresence,
 } from './services/remoteConfigService';
+import { formatArabicDate, formatHijriDate } from './utils/dateLocale';
 import {
   loadNotificationPrefs,
   saveNotificationPrefs,
@@ -330,17 +334,7 @@ function App() {
   const [completedKhatmaDays, setCompletedKhatmaDays] = useState(() => JSON.parse(localStorage.getItem('completedKhatmaDays') || '[]'));
   const [khatmaInputs, setKhatmaInputs] = useState({ khatmas: 1, days: 30, sessions: 5, reminderTime: '20:00' });
   const [hijriDay, setHijriDay] = useState(() => parseInt(localStorage.getItem('hijri_day'), 10) || 1);
-  const [hijriDateStr, setHijriDateStr] = useState(() => {
-    try {
-      return new Intl.DateTimeFormat('ar-SA-u-ca-islamic', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      }).format(new Date());
-    } catch {
-      return '';
-    }
-  });
+  const [hijriDateStr, setHijriDateStr] = useState(() => formatHijriDate(new Date()));
   const [challengeCompleted, setChallengeCompleted] = useState(false);
 
   // Real Ibadah & Activity Tracking
@@ -804,16 +798,29 @@ function App() {
     const runRemoteCheck = () => {
       checkRemoteUpdatesAndBroadcasts({ user: userRef.current })
         .then(({ updateInfo: upd, announcement }) => {
-          setUpdateInfo(upd || null);
+          if (upd && !upd.forceUpdate && isUpdateDismissedForSession(upd.versionCode)) {
+            setUpdateInfo(null);
+          } else {
+            setUpdateInfo(upd || null);
+          }
           setRemoteAnnouncement(announcement || null);
         })
         .catch(() => {});
     };
+    let lastPresencePingAt = 0;
+    const pingPresence = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastPresencePingAt < 120000) return;
+      lastPresencePingAt = now;
+      trackAppUserPresence({ user: userRef.current, city }).catch(() => {});
+    };
+
     runRemoteCheck();
-    trackAppUserPresence({ user: userRef.current, city }).catch(() => {});
+    pingPresence(true);
 
     const handleResumeSync = () => {
       runRemoteCheck();
+      pingPresence(false);
       syncDownloadsNow();
     };
     const handleVisibility = () => {
@@ -1199,7 +1206,7 @@ function App() {
       surahId: readingSurah.id,
       surahName: readingSurah.name,
       ayahNumber: ayah.numberInSurah,
-      date: new Date().toLocaleDateString('ar-EG'),
+      date: formatArabicDate(new Date()),
     };
     setLastRead(data);
     localStorage.setItem('lastRead', JSON.stringify(data));
@@ -2017,7 +2024,12 @@ function App() {
       <main className={`main-shell ${currentSurah ? 'with-player' : ''}`}>
         <UpdateAndBroadcastOverlay
           updateInfo={updateInfo}
-          onDismissUpdate={() => setUpdateInfo(null)}
+          onDismissUpdate={() => {
+            if (updateInfo?.versionCode) {
+              dismissUpdateForSession(updateInfo.versionCode);
+            }
+            setUpdateInfo(null);
+          }}
           announcement={remoteAnnouncement}
           onDismissAnnouncement={() => {
             if (remoteAnnouncement?.id) markBroadcastSeen(remoteAnnouncement.id);
@@ -2025,6 +2037,7 @@ function App() {
           }}
           onNavigate={(sec) => setActiveSection(sec)}
         />
+        <div key={activeSection} className="section-window-stage">
         {activeSection === 'home' && (
           <HomeView
             language={language}
@@ -2229,7 +2242,7 @@ function App() {
             bookmarks={bookmarks}
             notes={notes}
             onSaveNote={({ title, body }) => {
-              const next = [{ id: Date.now(), title, body, date: new Date().toLocaleDateString('ar-EG') }, ...notes];
+              const next = [{ id: Date.now(), title, body, date: formatArabicDate(new Date()) }, ...notes];
               setNotes(next);
               localStorage.setItem('personal_notes', JSON.stringify(next));
               notify('تم حفظ الملاحظة بنجاح', 'success');
@@ -2497,7 +2510,7 @@ function App() {
           <div className="section-page">
             <div className="card section-hero-mini">
               <div className="section-title-row"><Clock size={24} color="var(--primary)" /><h2>مواقيت الصلاة</h2></div>
-              <p>{new Date().toLocaleDateString('ar-EG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })} • {hijriDateStr}</p>
+              <p>{formatArabicDate(new Date(), { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })} • {hijriDateStr}</p>
             </div>
             <div className="card">
               <label className="label">المدينة وطريقة الحساب</label>
@@ -2694,7 +2707,7 @@ function App() {
             <div className="card" style={{ textAlign: 'center', padding: '1.75rem 1.25rem' }}>
               <div className="home-dev-avatar" style={{ width: '84px', height: '84px', fontSize: '1.9rem', margin: '0 auto 0.9rem' }}>HA</div>
               <h1 style={{ color: 'var(--primary)', fontSize: '1.65rem', marginBottom: '0.25rem' }}>Hamza Amirni • حمزة اعمرني</h1>
-              <h2 style={{ fontSize: '0.96rem', color: 'var(--text-muted)', marginBottom: '1.15rem' }}>مطور ومبرمج برمجيات إسلامية • الإصدار 3.0</h2>
+              <h2 style={{ fontSize: '0.96rem', color: 'var(--text-muted)', marginBottom: '1.15rem' }}>مطور ومبرمج برمجيات إسلامية • الإصدار {CURRENT_APK_VERSION_NAME}</h2>
               <p style={{ lineHeight: '1.8', maxWidth: '680px', margin: '0 auto 1rem', fontSize: '0.96rem' }}>
                 أنا شاب مسلم أحب التقنية وأسعى إلى توظيفها في خدمة ديني وأمتي، من خلال تطوير تطبيقات وحلول رقمية تساعد المستخدمين على قراءة القرآن الكريم والتعلم والاستفادة من المحتوى الإسلامي.
               </p>
@@ -2744,6 +2757,7 @@ function App() {
             </div>
           </div>
         )}
+        </div>
       </main>
 
       {/* Immersive Reading Room */}
