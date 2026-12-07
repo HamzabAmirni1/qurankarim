@@ -228,9 +228,12 @@ function App() {
   const effectiveTheme = resolveEffectiveTheme(themeMode);
 
   const [language, setLanguage] = useState(() => localStorage.getItem('language') || 'ar');
-  const [showLaunchSplash, setShowLaunchSplash] = useState(true);
+  const isNativeApp = isNativePlatform();
+  const [showLaunchSplash, setShowLaunchSplash] = useState(() => isNativeApp);
   const [initProgress, setInitProgress] = useState(20);
-  const [showOnboarding, setShowOnboarding] = useState(() => localStorage.getItem('onboardingCompleted') !== 'true');
+  const [showOnboarding, setShowOnboarding] = useState(
+    () => isNativeApp && localStorage.getItem('onboardingCompleted') !== 'true'
+  );
   const [notification, setNotification] = useState(null);
 
   const [playbackPreference, setPlaybackPreference] = useState(
@@ -1878,7 +1881,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (loading || showLaunchSplash || showOnboarding) return undefined;
+    if (!isNativePlatform() || loading || showLaunchSplash || showOnboarding) return undefined;
     try {
       if (localStorage.getItem('location_prompted_v1')) return undefined;
     } catch {
@@ -1943,13 +1946,15 @@ function App() {
 
   return (
     <>
-      <LaunchSplash
-        visible={showLaunchSplash || loading}
-        loading={loading}
-        progress={initProgress}
-        onFinish={() => setShowLaunchSplash(false)}
-      />
-      {!loading && showOnboarding ? (
+      {isNativeApp && (
+        <LaunchSplash
+          visible={showLaunchSplash || loading}
+          loading={loading}
+          progress={initProgress}
+          onFinish={() => setShowLaunchSplash(false)}
+        />
+      )}
+      {!loading && isNativeApp && showOnboarding ? (
         <Onboarding
           onComplete={() => {
             localStorage.setItem('onboardingCompleted', 'true');
@@ -1973,6 +1978,17 @@ function App() {
         </div>
 
         <div className="app-header-actions">
+          {!isNativeApp && (
+            <a
+              href="/QuranKarim.apk"
+              download="QuranKarim.apk"
+              className="header-apk-pill"
+              title="تحميل وتثبيت تطبيق الأندرويد (APK)"
+            >
+              <DownloadCloud size={16} />
+              <span>تحميل APK</span>
+            </a>
+          )}
           <button type="button" className="header-icon-btn" onClick={() => setActiveSection('search')} aria-label="البحث">
             <Search size={19} />
           </button>
@@ -2691,11 +2707,27 @@ function App() {
                 <div className="app-site-info">
                   <Globe size={22} color="var(--primary)" />
                   <strong>متاح كتطبيق أندرويد (APK) وعلى الويب</strong>
-                  <p>يمكنك استخدام التطبيق على هاتفك أو الدخول مباشرة عبر الموقع الرسمي:</p>
+                  <p>
+                    {isNativeApp
+                      ? 'يمكنك استخدام التطبيق على هاتفك أو الدخول مباشرة عبر الموقع الرسمي:'
+                      : 'قم بتحميل تطبيق القرآن الكريم للأندرويد (APK) للاستماع بدون إنترنت والمواقيت والتنبيهات:'}
+                  </p>
                 </div>
-                <button type="button" className="login-btn app-site-btn" onClick={() => openExternalUrl(APP_SITE_URL)}>
-                  <Globe size={17} /><span>qurankarimapp.netlify.app</span>
-                </button>
+                {isNativeApp ? (
+                  <button type="button" className="login-btn app-site-btn" onClick={() => openExternalUrl(APP_SITE_URL)}>
+                    <Globe size={17} /><span>qurankarimapp.netlify.app</span>
+                  </button>
+                ) : (
+                  <a
+                    href="/QuranKarim.apk"
+                    download="QuranKarim.apk"
+                    className="login-btn app-site-btn"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <DownloadCloud size={17} />
+                    <span>تحميل تطبيق الأندرويد (APK)</span>
+                  </a>
+                )}
               </div>
               <div className="social-grid" style={{ marginTop: '1.5rem' }}>
                 {SOCIAL_LINKS.map((link, idx) => (

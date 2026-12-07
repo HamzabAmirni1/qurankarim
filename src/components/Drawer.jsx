@@ -36,6 +36,7 @@ import {
   User,
   LogOut,
 } from 'lucide-react';
+import { isNativePlatform } from '../mobile';
 
 const MotionDiv = motion.div;
 
@@ -208,6 +209,17 @@ export default function Drawer({
             </div>
 
             <nav className="drawer-nav-list">
+              {!isNativePlatform() && (
+                <a
+                  href="/QuranKarim.apk"
+                  download="QuranKarim.apk"
+                  className="drawer-apk-install-cta"
+                  onClick={onClose}
+                >
+                  <DownloadCloud size={18} />
+                  <span>تحميل تطبيق الأندرويد (APK)</span>
+                </a>
+              )}
               {DRAWER_GROUPS.map((group) => (
                 <div key={group.groupTitle} className="drawer-group">
                   <div className="drawer-group-title">{group.groupTitle}</div>

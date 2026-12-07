@@ -31,6 +31,5 @@ android/capacitor-cordova-android-plugins/build
 android/local.properties
 *.jks
 *.keystore
-*.apk
 .netlify
 android/app/src/main/assets/public

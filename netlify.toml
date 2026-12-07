@@ -1,7 +1,13 @@
 [build]
-  command = "npm run build"
+  command = "npm run build && ([ -f QuranKarim.apk ] && cp QuranKarim.apk dist/QuranKarim.apk || true)"
   publish = "dist"
   functions = "netlify/functions"
+
+[[headers]]
+  for = "/QuranKarim.apk"
+  [headers.values]
+    Content-Type = "application/vnd.android.package-archive"
+    Content-Disposition = "attachment; filename=\"QuranKarim.apk\""
 
 [[redirects]]
   from = "/.netlify/functions/*"

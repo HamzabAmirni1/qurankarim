@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import { DAILY_VERSES, VERIFIED_HADITHS } from '../data/islamicContent';
 import { CHALLENGES_DATA } from '../data/challenges';
+import { isNativePlatform } from '../mobile';
+import { DEFAULT_APPS_UPDATE_URL } from '../services/remoteConfigService';
 import { t } from '../i18n';
 
 const PRAYERS_LIST = [
@@ -160,8 +162,45 @@ export default function HomeView({
     { label: 'الصلوات المسجلة', val: prayersLoggedToday, target: 5 },
   ];
 
+  const isWebSite = !isNativePlatform();
+
   return (
     <div className="home-view">
+      {/* Website-only Android APK Install Banner */}
+      {isWebSite && (
+        <section className="card web-apk-banner">
+          <div className="web-apk-banner-info">
+            <div className="web-apk-icon">
+              <DownloadCloud size={22} />
+            </div>
+            <div>
+              <strong>ثبّت تطبيق القرآن الكريم للأندرويد (APK)</strong>
+              <p>استماع وتحميل السور بدون إنترنت، أذكار ومواقيت الصلاة بإشعارات دقيقة على هاتفك.</p>
+            </div>
+          </div>
+          <div className="web-apk-actions">
+            <a
+              href="/QuranKarim.apk"
+              download="QuranKarim.apk"
+              className="login-btn"
+              style={{ textDecoration: 'none', padding: '0.6rem 1.1rem', fontSize: '0.86rem' }}
+            >
+              <DownloadCloud size={16} />
+              <span>تحميل التطبيق (APK)</span>
+            </a>
+            <a
+              href={DEFAULT_APPS_UPDATE_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="home-dev-more"
+              style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
+            >
+              صفحة التطبيقات
+            </a>
+          </div>
+        </section>
+      )}
+
       {/* B. Daily Salutation & Dates */}
       <section className="home-greeting-bar">
         <div className="home-greeting-title">{greetingText}</div>
@@ -435,10 +474,22 @@ export default function HomeView({
           تطوير حلول رقمية نافعة لخدمة القرآن الكريم والأمة الإسلامية. متاح كتطبيق أندرويد (APK) وعلى الويب.
         </p>
         <div className="home-dev-actions">
-          <button type="button" className="home-dev-link" onClick={onOpenSite}>
-            <Globe size={16} />
-            <span>qurankarimapp.netlify.app</span>
-          </button>
+          {isWebSite ? (
+            <a
+              href="/QuranKarim.apk"
+              download="QuranKarim.apk"
+              className="home-dev-link"
+              style={{ textDecoration: 'none' }}
+            >
+              <DownloadCloud size={16} />
+              <span>تحميل تطبيق الأندرويد (APK)</span>
+            </a>
+          ) : (
+            <button type="button" className="home-dev-link" onClick={onOpenSite}>
+              <Globe size={16} />
+              <span>qurankarimapp.netlify.app</span>
+            </button>
+          )}
           <button type="button" className="home-dev-more" onClick={() => onNavigate('about')}>
             حول المطور
           </button>
