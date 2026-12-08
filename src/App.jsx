@@ -9,7 +9,23 @@ import {
   Copy, Share2, RotateCcw, ChevronLeft, ChevronRight, Sparkles, BookText,
   Volume2, Repeat, Maximize2, Image as ImageIcon, Languages, Type, Check
 } from 'lucide-react';
-import { QURAN_FONTS } from './data/quranFonts';
+import {
+  QURAN_FONTS,
+  LINE_HEIGHT_STORAGE_KEY,
+  CONTRAST_STORAGE_KEY,
+  getFontById,
+  isFontCompatibleWithRiwaya,
+} from './data/quranFonts';
+import {
+  getRiwayaById,
+  getStoredRiwayaId,
+  setStoredRiwayaId,
+} from './data/riwayatRegistry';
+import {
+  getSurahForRiwaya,
+  matchReciterForRiwaya,
+} from './services/riwayatService';
+import { restoreOfflineDownloadedFonts } from './services/fontManagerService';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from './supabase';
 import confetti from 'canvas-confetti';
@@ -306,8 +322,14 @@ function App() {
   const [readingFontSize, setReadingFontSize] = useState(() => parseInt(localStorage.getItem('readingFontSize'), 10) || 28);
   const [readingFontFamily, setReadingFontFamily] = useState(() => {
     const saved = localStorage.getItem('readingFontFamily');
-    return QURAN_FONTS.some((f) => f.id === saved) ? saved : QURAN_FONTS[0].id;
+    return QURAN_FONTS.some((f) => f.id === saved) ? saved : "'Amiri Quran', serif";
   });
+  const [readingLineHeight, setReadingLineHeight] = useState(() => {
+    const v = parseFloat(localStorage.getItem(LINE_HEIGHT_STORAGE_KEY));
+    return Number.isFinite(v) ? v : 2.15;
+  });
+  const [readingContrast, setReadingContrast] = useState(() => localStorage.getItem(CONTRAST_STORAGE_KEY) || 'normal');
+  const [riwayaId, setRiwayaId] = useState(() => getStoredRiwayaId());
   const [fontPickerOpen, setFontPickerOpen] = useState(false);
   const [readingTheme, setReadingTheme] = useState(() => localStorage.getItem('readingTheme') || 'sepia');
 
@@ -370,7 +392,6 @@ function App() {
   const nextSurahCallbackRef = useRef(null);
   const prevSurahCallbackRef = useRef(null);
   const batchCancelRef = useRef(false);
-  const offlineQuranRef = useRef(null);
   const selectedReciterRef = useRef(selectedReciter);
   const syncDownloadsRef = useRef(null);
   const userRef = useRef(user);
@@ -410,6 +431,8 @@ function App() {
   useEffect(() => { localStorage.setItem('language', language); }, [language]);
   useEffect(() => { localStorage.setItem('readingFontSize', String(readingFontSize)); }, [readingFontSize]);
   useEffect(() => { localStorage.setItem('readingFontFamily', readingFontFamily); }, [readingFontFamily]);
+  useEffect(() => { localStorage.setItem(LINE_HEIGHT_STORAGE_KEY, String(readingLineHeight)); }, [readingLineHeight]);
+  useEffect(() => { localStorage.setItem(CONTRAST_STORAGE_KEY, readingContrast); }, [readingContrast]);
   useEffect(() => { localStorage.setItem('readingTheme', readingTheme); }, [readingTheme]);
   useEffect(() => { localStorage.setItem('prayerMethod', String(prayerMethod)); }, [prayerMethod]);
   useEffect(() => { localStorage.setItem('notificationsEnabled', String(notificationsEnabled)); }, [notificationsEnabled]);
@@ -832,6 +855,7 @@ function App() {
     pingPresence(true);
 
     installLocalStorageSyncHook();
+    restoreOfflineDownloadedFonts().catch(() => {});
     syncNativeOverlaySchedule();
     syncNativeAdhanSchedule();
     let syncDebounceTimer = null;
@@ -944,8 +968,12 @@ function App() {
     if (restored.city) setCity(restored.city);
     if (restored.prayerMethod) setPrayerMethod(parseInt(restored.prayerMethod, 10) || 3);
     if (restored.themeMode) setThemeMode(restored.themeMode);
+    if (restored.readingTheme) setReadingTheme(restored.readingTheme);
     if (restored.readingFontSize) setReadingFontSize(parseInt(restored.readingFontSize, 10) || 26);
     if (restored.readingFontFamily) setReadingFontFamily(restored.readingFontFamily);
+    if (restored.quran_selected_riwaya_v1) setRiwayaId(restored.quran_selected_riwaya_v1);
+    if (restored.quran_line_height_v1) setReadingLineHeight(parseFloat(restored.quran_line_height_v1) || 2.15);
+    if (restored.quran_text_contrast_v1) setReadingContrast(restored.quran_text_contrast_v1);
     if (restored.language) setLanguage(restored.language);
     if (restored.playbackPreference) setPlaybackPreference(restored.playbackPreference);
     if (restored.continuousPlay !== undefined) setContinuousPlay(restored.continuousPlay !== 'false');
@@ -974,7 +1002,8 @@ function App() {
     }
     if (initialList?.length) {
       setReciters(initialList);
-      setSelectedReciter((prev) => prev || initialList.find((r) => r.name.includes('العفاسي')) || initialList[0]);
+      const matched = matchReciterForRiwaya(initialList, riwayaId);
+      setSelectedReciter((prev) => prev || matched.chosen || initialList[0]);
     }
     setLoading(false);
     hideSplashScreen();
@@ -986,7 +1015,8 @@ function App() {
         if (data?.reciters?.length) {
           setReciters(data.reciters);
           localStorage.setItem('cached_reciters', JSON.stringify(data.reciters));
-          setSelectedReciter((prev) => prev || data.reciters.find((r) => r.name.includes('العفاسي')) || data.reciters[0]);
+          const matched = matchReciterForRiwaya(data.reciters, riwayaId);
+          setSelectedReciter((prev) => prev || matched.chosen || data.reciters[0]);
         }
       })
       .catch(() => {
@@ -1339,8 +1369,41 @@ function App() {
     saveBookmark(ayah);
   };
 
-  const openReadingMode = async (surah, focusAyahNumber = null) => {
+  const compatibleReciters = useMemo(
+    () => matchReciterForRiwaya(reciters, riwayaId, selectedReciter?.id).compatible,
+    [reciters, riwayaId, selectedReciter?.id]
+  );
+
+  const handleSelectRiwaya = async (nextRiwayaId) => {
+    const def = getRiwayaById(nextRiwayaId);
+    setRiwayaId(def.id);
+    setStoredRiwayaId(def.id);
+
+    // Match reciter & moshaf cleanly to this Riwaya (so audio fits the chosen narration)
+    if (reciters.length > 0) {
+      const matched = matchReciterForRiwaya(reciters, def.id, selectedReciter?.id);
+      if (matched.chosen) {
+        setSelectedReciter(matched.chosen);
+      }
+    }
+
+    // Ensure font compatibility with this Riwaya (especially Warsh Dabt marks)
+    const currentFont = getFontById(readingFontFamily);
+    if (!isFontCompatibleWithRiwaya(currentFont, def.id)) {
+      setReadingFontFamily("'Amiri Quran', serif");
+    }
+
+    notify(`تم التبديل إلى ${def.nameAr} ✓`, 'success');
+
+    // If a Surah is currently open in Reading Room, reload its text immediately in the new Riwaya
+    if (readingSurah) {
+      openReadingMode(readingSurah, activeAyah?.numberInSurah || null, def.id);
+    }
+  };
+
+  const openReadingMode = async (surah, focusAyahNumber = null, overrideRiwayaId = null) => {
     if (!surah) return;
+    const targetRiwayaId = overrideRiwayaId || riwayaId;
     setReadingSurah(surah);
     setReadingLoading(true);
     setSelectedTafsir(null);
@@ -1349,7 +1412,6 @@ function App() {
     setSurahTranslation(null);
     recordReadingActivity(surah.id, 1);
 
-    const cacheKey = `cached_surah_${surah.id}`;
     const applySurahData = (formatted) => {
       setReadingSurah((prev) =>
         prev ? { ...prev, revelationType: formatted.revelationType, numberOfAyahs: formatted.numberOfAyahs } : prev
@@ -1364,42 +1426,16 @@ function App() {
       }
     };
 
-    const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
-    if (cached) {
-      applySurahData(cached);
-      setReadingLoading(false);
-      return;
-    }
-
     try {
-      // Check bundled 6,236-verse offline Quran FIRST so reading opens instantaneously even on Day 1 without internet
-      if (!offlineQuranRef.current) {
-        const res = await fetch('./data/quran.json');
-        const json = await res.json();
-        offlineQuranRef.current = json?.data?.surahs || [];
-      }
-      const localSurah = offlineQuranRef.current.find((s) => s.number === surah.id);
-      if (localSurah) {
-        const formatted = {
-          revelationType: localSurah.revelationType,
-          numberOfAyahs: localSurah.ayahs.length,
-          ayahs: localSurah.ayahs.map((v) => ({ number: v.number, numberInSurah: v.numberInSurah, text: v.text })),
-        };
-        applySurahData(formatted);
-        try { localStorage.setItem(cacheKey, JSON.stringify(formatted)); } catch { /* ignore */ }
+      const result = await getSurahForRiwaya(targetRiwayaId, surah.id);
+      applySurahData(result.surahData);
+    } catch (err) {
+      if (err?.code === 'riwaya_offline_not_downloaded') {
+        const rDef = getRiwayaById(targetRiwayaId);
+        notify(`يرجى الاتصال بالإنترنت أو تحميل ${rDef.nameAr} من الإعدادات لقراءتها أوفلاين.`, 'error');
       } else {
-        if (navigator.onLine === false) throw new Error('offline');
-        const { data } = await axios.get(`https://api.alquran.cloud/v1/surah/${surah.id}/quran-simple-enhanced`, { timeout: 6000 });
-        const formatted = {
-          revelationType: data.data.revelationType,
-          numberOfAyahs: data.data.numberOfAyahs,
-          ayahs: data.data.ayahs.map((v) => ({ number: v.number, numberInSurah: v.numberInSurah, text: v.text })),
-        };
-        applySurahData(formatted);
-        try { localStorage.setItem(cacheKey, JSON.stringify(formatted)); } catch { /* ignore */ }
+        notify('خطأ في تحميل نص السورة بهذه الرواية', 'error');
       }
-    } catch {
-      notify('خطأ في تحميل نص السورة', 'error');
     } finally {
       setReadingLoading(false);
     }
@@ -2148,9 +2184,20 @@ function App() {
         {(activeSection === 'mushaf' || activeSection === 'surahs') && (
           <div className="section-page">
             <div className="card section-hero-mini">
-              <div className="section-title-row">
-                <BookOpen size={24} color="var(--primary)" />
-                <h2>{activeSection === 'surahs' ? 'الاستماع للقرآن والتحميل' : 'القرآن الكريم (114 سورة)'}</h2>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <div className="section-title-row" style={{ marginBottom: 0 }}>
+                  <BookOpen size={24} color="var(--primary)" />
+                  <h2>{activeSection === 'surahs' ? 'الاستماع للقرآن والتحميل' : 'القرآن الكريم (114 سورة)'}</h2>
+                </div>
+                <button
+                  type="button"
+                  className="riwaya-active-pill-btn"
+                  onClick={() => setActiveSection('settings')}
+                  title="تغيير الرواية من الإعدادات"
+                >
+                  <span>{getRiwayaById(riwayaId).nameAr}</span>
+                  <small>• تغيير</small>
+                </button>
               </div>
               {lastRead && (
                 <button
@@ -2223,7 +2270,7 @@ function App() {
 
             {activeSection === 'surahs' && (
               <BatchDownloader
-                reciters={reciters}
+                reciters={compatibleReciters}
                 selectedReciter={selectedReciter}
                 onSelectReciter={setSelectedReciter}
                 totalSurahs={surahs.length}
@@ -2770,6 +2817,14 @@ function App() {
             setReadingFontSize={setReadingFontSize}
             readingFontFamily={readingFontFamily}
             setReadingFontFamily={setReadingFontFamily}
+            readingLineHeight={readingLineHeight}
+            setReadingLineHeight={setReadingLineHeight}
+            readingContrast={readingContrast}
+            setReadingContrast={setReadingContrast}
+            readingTheme={readingTheme}
+            setReadingTheme={setReadingTheme}
+            activeRiwayaId={riwayaId}
+            onSelectRiwaya={handleSelectRiwaya}
             language={language}
             setLanguage={setLanguage}
             prayerMethod={prayerMethod}
@@ -2869,9 +2924,10 @@ function App() {
                 <div className="rr-title-box">
                   <h2>{readingSurah.name}</h2>
                   <div className="rr-meta-info">
+                    <span className="rr-badge">{getRiwayaById(riwayaId).nameAr}</span>
                     <span className="rr-badge">{readingSurah.revelationType === 'Meccan' || readingSurah.makkia === 1 ? 'مكية' : 'مدنية'}</span>
                     {readingSurah.numberOfAyahs && <span className="rr-badge">{readingSurah.numberOfAyahs} آية</span>}
-                    {readingSurah.englishName && <span>{readingSurah.englishName}</span>}
+                    {surahText?.ayahs?.[0]?.page && <span className="rr-badge">ص {surahText.ayahs[0].page}</span>}
                   </div>
                 </div>
               </div>
@@ -2953,14 +3009,18 @@ function App() {
                 <div className="reading-room-layout">
                   <div className="quran-text-container-premium">
                     <div
-                      className="quran-text-flow"
+                      className={`quran-text-flow ${readingContrast === 'high' ? 'high-contrast' : ''}`}
                       style={{
                         fontSize: `${readingFontSize}px`,
+                        lineHeight: readingLineHeight,
                         fontFamily: readingFontFamily,
                         '--quran-reading-font': readingFontFamily,
                       }}
                     >
-                      {![1, 9].includes(readingSurah.id) && <div className="basmala-premium">بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ</div>}
+                      {readingSurah.id !== 9 &&
+                        !(readingSurah.id === 1 && /^(?:بِسۡ|بِسْ|بِسمِ)/.test(String(surahText?.ayahs?.[0]?.text || '').trim())) && (
+                          <div className="basmala-premium">بِسْمِ اِ۬للَّهِ اِ۬لرَّحْمَٰنِ اِ۬لرَّحِيمِ</div>
+                        )}
                       {surahText?.ayahs.map((ayah) => {
                         const isPinned = Number(pinnedMarks[readingSurah.id]) === ayah.numberInSurah;
                         const isBookmarked = isPinned || (lastRead?.ayahNumber === ayah.numberInSurah && lastRead?.surahId === readingSurah.id);
@@ -3048,7 +3108,7 @@ function App() {
                             جميع الخطوط مدمجة وتدعم رسم المصحف وعلامات الوقف والتشكيل الكامل بدقة بدون إنترنت:
                           </p>
                           <div className="font-choice-stack">
-                            {QURAN_FONTS.map((f) => {
+                            {QURAN_FONTS.filter((f) => isFontCompatibleWithRiwaya(f, riwayaId) || f.id === readingFontFamily).map((f) => {
                               const active = readingFontFamily === f.id;
                               return (
                                 <button
@@ -3070,7 +3130,7 @@ function App() {
                                     className="font-choice-sample"
                                     style={{ fontFamily: f.id, fontSize: '1.25rem', lineHeight: 2.1, marginTop: '0.2rem' }}
                                   >
-                                    بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ ۝ قُلْ هُوَ اللَّهُ أَحَدٌ
+                                    {getRiwayaById(riwayaId).previewSample}
                                   </span>
                                 </button>
                               );

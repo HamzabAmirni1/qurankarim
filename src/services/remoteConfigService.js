@@ -9,8 +9,9 @@ import {
   loadNotificationPrefs,
 } from '../notifications/notificationEngine';
 
-export const CURRENT_APK_VERSION_CODE = 8;
-export const CURRENT_APK_VERSION_NAME = '3.4';
+export const CURRENT_APK_VERSION_CODE = 9;
+export const CURRENT_APK_VERSION_NAME = '4.0';
+export const EXPECTED_SIGNING_CERT_SHA256 = '7df8ef84e0ae3aeca98fe09356b683224ede021faf452590dc9a0d97380aac75';
 export const ADMIN_EMAIL = 'hamzaamirni451@gmail.com';
 export const DEFAULT_APPS_UPDATE_URL = 'https://hamzaamirni.netlify.app/#apps';
 export const DIRECT_APK_DOWNLOAD_URL = 'https://qurankarimapp.netlify.app/QuranKarim.apk';
@@ -73,6 +74,12 @@ export const SUPABASE_BROADCAST_SQL = `create table if not exists public.app_bro
   version_name text default '3.2',
   apk_url text default 'https://hamzaamirni.netlify.app/#apps',
   force_update boolean default false,
+  min_supported_version integer default 1,
+  min_android_sdk integer default 26,
+  file_size_bytes bigint default 0,
+  sha256 text,
+  signing_cert_sha256 text,
+  release_date text,
   target_section text default 'home',
   target_email text,
   target_client_id text,
@@ -80,6 +87,12 @@ export const SUPABASE_BROADCAST_SQL = `create table if not exists public.app_bro
   active boolean default true,
   created_at timestamptz default now()
 );
+alter table public.app_broadcasts add column if not exists min_supported_version integer default 1;
+alter table public.app_broadcasts add column if not exists min_android_sdk integer default 26;
+alter table public.app_broadcasts add column if not exists file_size_bytes bigint default 0;
+alter table public.app_broadcasts add column if not exists sha256 text;
+alter table public.app_broadcasts add column if not exists signing_cert_sha256 text;
+alter table public.app_broadcasts add column if not exists release_date text;
 alter table public.app_broadcasts add column if not exists target_email text;
 alter table public.app_broadcasts add column if not exists target_client_id text;
 alter table public.app_broadcasts add column if not exists target_label text;
@@ -331,13 +344,23 @@ export async function checkRemoteUpdatesAndBroadcasts({ user = null } = {}) {
           Number(row.version_code || 0) > effectiveVersionCode &&
           !updateInfo
         ) {
+          const minSupported = Number(row.min_supported_version || 1);
+          const isForce = Boolean(row.force_update) || effectiveVersionCode < minSupported;
           updateInfo = {
             versionCode: Number(row.version_code),
             versionName: row.version_name || 'جديد',
+            currentVersionCode: effectiveVersionCode,
+            currentVersionName: CURRENT_APK_VERSION_NAME,
             releaseNotes: row.body || '',
             title: row.title || 'يتوفر تحديث جديد لتطبيق القرآن الكريم',
             apkDownloadUrl: row.apk_url || DIRECT_APK_DOWNLOAD_URL,
-            forceUpdate: Boolean(row.force_update),
+            fileSizeBytes: Number(row.file_size_bytes || 0),
+            sha256: row.sha256 || '',
+            signingCertSha256: row.signing_cert_sha256 || EXPECTED_SIGNING_CERT_SHA256,
+            minAndroidSdk: Number(row.min_android_sdk || 26),
+            minSupportedVersion: minSupported,
+            releaseDate: row.release_date || String(row.created_at || '').slice(0, 10),
+            forceUpdate: isForce,
           };
         } else if (row.kind !== 'update' && !announcement && !seenIds.includes(row.id)) {
           announcement = {
@@ -363,15 +386,26 @@ export async function checkRemoteUpdatesAndBroadcasts({ user = null } = {}) {
       if (
         isNative &&
         !updateInfo &&
+        cfg.active !== false &&
         Number(cfg.latestVersionCode || 0) > effectiveVersionCode
       ) {
+        const minSupported = Number(cfg.minSupportedVersionCode || 1);
+        const isForce = Boolean(cfg.forceUpdate) || effectiveVersionCode < minSupported;
         updateInfo = {
           versionCode: Number(cfg.latestVersionCode),
           versionName: cfg.latestVersionName || 'جديد',
+          currentVersionCode: effectiveVersionCode,
+          currentVersionName: CURRENT_APK_VERSION_NAME,
           releaseNotes: cfg.releaseNotes || '',
           title: 'يتوفر تحديث جديد لتطبيق القرآن الكريم',
           apkDownloadUrl: cfg.apkDownloadUrl || DIRECT_APK_DOWNLOAD_URL,
-          forceUpdate: Boolean(cfg.forceUpdate),
+          fileSizeBytes: Number(cfg.apkSizeBytes || 0),
+          sha256: cfg.sha256 || '',
+          signingCertSha256: cfg.signingCertSha256 || EXPECTED_SIGNING_CERT_SHA256,
+          minAndroidSdk: Number(cfg.minAndroidSdk || 26),
+          minSupportedVersion: minSupported,
+          releaseDate: cfg.releaseDate || '',
+          forceUpdate: isForce,
         };
       }
       if (!announcement && cfg.broadcast?.active && cfg.broadcast?.id && !seenIds.includes(cfg.broadcast.id)) {
@@ -441,35 +475,75 @@ export async function deleteAdminBroadcast(id) {
   }
 }
 
+export async function toggleAdminBroadcastActive(id, nextActive) {
+  if (!id) return;
+  const { error } = await supabase
+    .from('app_broadcasts')
+    .update({ active: Boolean(nextActive) })
+    .eq('id', id);
+  if (error) throw error;
+}
+
 export async function publishRemoteBroadcast({
   title,
   body,
   kind = 'broadcast',
   versionCode = CURRENT_APK_VERSION_CODE + 1,
-  versionName = '3.4',
+  versionName = '4.1',
   apkUrl = DIRECT_APK_DOWNLOAD_URL,
   forceUpdate = false,
+  minSupportedVersion = 1,
+  minAndroidSdk = 26,
+  fileSizeBytes = 0,
+  sha256 = '',
+  signingCertSha256 = EXPECTED_SIGNING_CERT_SHA256,
+  releaseDate = new Date().toISOString().slice(0, 10),
   targetEmail = null,
   targetClientId = null,
   targetLabel = null,
 }) {
-  const { error } = await supabase.from('app_broadcasts').insert([
-    {
-      title,
-      body,
-      kind,
-      version_code: Number(versionCode),
-      version_name: versionName,
-      apk_url: apkUrl || DEFAULT_APPS_UPDATE_URL,
-      force_update: Boolean(forceUpdate),
-      target_email: targetEmail || null,
-      target_client_id: targetClientId || null,
-      target_label: targetLabel || null,
-      active: true,
-    },
-  ]);
+  const fullPayload = {
+    title,
+    body,
+    kind,
+    version_code: Number(versionCode),
+    version_name: versionName,
+    apk_url: apkUrl || DIRECT_APK_DOWNLOAD_URL,
+    force_update: Boolean(forceUpdate),
+    min_supported_version: Number(minSupportedVersion || 1),
+    min_android_sdk: Number(minAndroidSdk || 26),
+    file_size_bytes: Number(fileSizeBytes || 0),
+    sha256: sha256 || null,
+    signing_cert_sha256: signingCertSha256 || EXPECTED_SIGNING_CERT_SHA256,
+    release_date: releaseDate || null,
+    target_email: targetEmail || null,
+    target_client_id: targetClientId || null,
+    target_label: targetLabel || null,
+    active: true,
+  };
+
+  const { error } = await supabase.from('app_broadcasts').insert([fullPayload]);
 
   if (error) {
+    const msg = String(error.message || '').toLowerCase();
+    if (msg.includes('column') || error.code === 'PGRST204') {
+      const { error: legacyErr } = await supabase.from('app_broadcasts').insert([
+        {
+          title,
+          body,
+          kind,
+          version_code: Number(versionCode),
+          version_name: versionName,
+          apk_url: apkUrl || DIRECT_APK_DOWNLOAD_URL,
+          force_update: Boolean(forceUpdate),
+          target_email: targetEmail || null,
+          target_client_id: targetClientId || null,
+          target_label: targetLabel || null,
+          active: true,
+        },
+      ]);
+      if (!legacyErr) return { ok: true, legacy: true };
+    }
     throw error;
   }
   return { ok: true };

@@ -5323,3 +5323,484 @@ body[data-theme='dark'] .bookmark-jump-pill {
     animation: none !important;
   }
 }
+
+/* =========================================================
+   Quran Riwayat, Mushaf Fonts Studio & Emerald APK Update UI
+   ========================================================= */
+.riwaya-active-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.78rem;
+  border-radius: 999px;
+  background: rgba(4, 120, 87, 0.12);
+  border: 1.5px solid rgba(4, 120, 87, 0.35);
+  color: var(--primary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.riwaya-active-pill-btn small {
+  color: #b45309;
+  font-weight: 800;
+}
+
+.riwayat-cards-stack,
+.mushaf-fonts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.riwaya-card,
+.mushaf-font-card {
+  border-radius: 1.05rem;
+  padding: 0.9rem;
+  background: var(--input-bg);
+  border: 1.5px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.16s ease;
+}
+
+.riwaya-card.primary-morocco {
+  background: linear-gradient(135deg, rgba(4, 120, 87, 0.08), rgba(200, 155, 60, 0.07));
+}
+
+.riwaya-card.active,
+.mushaf-font-card.active {
+  border-color: var(--primary);
+  box-shadow: 0 8px 22px rgba(4, 120, 87, 0.14);
+}
+
+.mushaf-font-card.muted-compat {
+  opacity: 0.85;
+}
+
+.riwaya-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  flex-wrap: wrap;
+}
+
+.riwaya-title-row h4 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.riwaya-en-name {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.riwaya-badge,
+.riwaya-active-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 0.16rem 0.52rem;
+  border-radius: 999px;
+  background: rgba(4, 120, 87, 0.12);
+  color: var(--primary);
+}
+
+.riwaya-badge.gold {
+  background: rgba(200, 155, 60, 0.22);
+  color: #92660f;
+}
+
+.riwaya-active-badge {
+  background: linear-gradient(135deg, #047857, #065f46);
+  color: #ffffff;
+}
+
+.riwaya-desc {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+
+.riwaya-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.riwaya-preview-box,
+.mushaf-font-specimen {
+  padding: 0.72rem 0.85rem;
+  border-radius: 0.85rem;
+  background: var(--bg-card);
+  border: 1px dashed rgba(4, 120, 87, 0.28);
+  font-size: 1.32rem;
+  line-height: 2.05;
+  text-align: center;
+  color: var(--text-main);
+}
+
+.mushaf-font-specimen.expanded {
+  border-style: solid;
+  border-color: rgba(200, 155, 60, 0.45);
+  background: rgba(200, 155, 60, 0.05);
+}
+
+.riwaya-progress-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.riwaya-progress-labels {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.75rem;
+}
+
+.riwaya-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(4, 120, 87, 0.14);
+  overflow: hidden;
+}
+
+.riwaya-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #047857, #c89b3c);
+  transition: width 0.2s ease;
+}
+
+.riwaya-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.riwaya-select-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 0.95rem;
+  border-radius: 0.85rem;
+  border: 1.5px solid var(--primary);
+  background: var(--bg-card);
+  color: var(--primary);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.riwaya-select-btn.active {
+  background: linear-gradient(135deg, #047857, #065f46);
+  color: #ffffff;
+}
+
+.riwaya-offline-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #047857;
+  background: rgba(4, 120, 87, 0.11);
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+}
+
+/* Mushaf Fonts Live Stage & Customization */
+.mushaf-font-live-stage {
+  margin: 0.65rem 0 0.85rem;
+  padding: 0.9rem 1rem;
+  border-radius: 1.05rem;
+  border: 1.5px solid rgba(200, 155, 60, 0.4);
+}
+
+.mushaf-font-live-stage.theme-sepia {
+  background: #fbf5e6;
+  color: #2f2414;
+}
+
+.mushaf-font-live-stage.theme-light {
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.mushaf-font-live-stage.theme-dark {
+  background: #071b15;
+  color: #f8fafc;
+}
+
+.mushaf-font-stage-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  font-weight: 700;
+  opacity: 0.75;
+  margin-bottom: 0.45rem;
+}
+
+.mushaf-font-stage-verse {
+  margin: 0;
+  text-align: center;
+}
+
+.quran-text-flow.high-contrast,
+.mushaf-font-stage-verse.high-contrast {
+  font-weight: 700;
+  filter: contrast(1.15);
+}
+
+.mushaf-compat-warn {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.73rem;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.14);
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.6rem;
+}
+
+.mushaf-customization-box {
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+/* Smart Emerald & Gold APK Auto-Update Modal & Mandatory Screen */
+.apk-update-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 4200;
+  background: rgba(2, 44, 34, 0.72);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.apk-update-overlay.mandatory-lock {
+  background: radial-gradient(circle at 50% 25%, #065f46 0%, #033d2e 55%, #022c22 100%);
+}
+
+.apk-update-emerald-card {
+  width: 100%;
+  max-width: 430px;
+  border-radius: 1.55rem;
+  padding: 1.45rem 1.25rem;
+  background: linear-gradient(155deg, #064e3b 0%, #043d2e 65%, #022c22 100%);
+  color: #ffffff;
+  border: 1.5px solid rgba(253, 230, 138, 0.45);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.65rem;
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+
+.apk-update-emblem {
+  width: 58px;
+  height: 58px;
+  border-radius: 1.15rem;
+  background: linear-gradient(135deg, rgba(253, 230, 138, 0.2), rgba(200, 155, 60, 0.35));
+  border: 1.5px solid #fde68a;
+  color: #fde68a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.apk-update-kind-pill {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 0.2rem 0.75rem;
+  border-radius: 999px;
+  background: rgba(253, 230, 138, 0.16);
+  color: #fde68a;
+  border: 1px solid rgba(253, 230, 138, 0.35);
+}
+
+.apk-update-emerald-card h3 {
+  margin: 0;
+  font-size: 1.16rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.apk-update-versions-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.apk-ver-chip {
+  font-size: 0.76rem;
+  font-weight: 800;
+  padding: 0.22rem 0.62rem;
+  border-radius: 999px;
+}
+
+.apk-ver-chip.current {
+  background: rgba(255, 255, 255, 0.14);
+  color: #d1fae5;
+}
+
+.apk-ver-chip.next {
+  background: linear-gradient(135deg, #d97706, #c89b3c);
+  color: #ffffff;
+}
+
+.apk-update-meta-row {
+  display: flex;
+  gap: 0.85rem;
+  font-size: 0.73rem;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.apk-update-notes {
+  margin: 0;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0.95rem;
+  padding: 0.72rem 0.85rem;
+  font-size: 0.84rem;
+  line-height: 1.68;
+  color: #ecfdf5;
+}
+
+.apk-update-progress-panel {
+  width: 100%;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(253, 230, 138, 0.28);
+  border-radius: 0.95rem;
+  padding: 0.72rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.apk-progress-status-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+  text-align: right;
+}
+
+.apk-pct-badge {
+  color: #fde68a;
+  font-weight: 900;
+}
+
+.apk-progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.apk-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #fde68a, #c89b3c);
+  transition: width 0.25s ease;
+}
+
+.apk-progress-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.apk-verified-badges {
+  display: flex;
+  justify-content: center;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #6ee7b7;
+}
+
+.apk-update-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.2rem;
+}
+
+.apk-update-primary-btn {
+  width: 100%;
+  border: none;
+  border-radius: 0.95rem;
+  padding: 0.82rem 1rem;
+  background: linear-gradient(135deg, #fde68a, #c89b3c);
+  color: #022c22;
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(200, 155, 60, 0.35);
+}
+
+.apk-update-secondary-btn,
+.apk-update-later-btn {
+  width: 100%;
+  border-radius: 0.95rem;
+  padding: 0.68rem 1rem;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.86rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  cursor: pointer;
+}
+
+.apk-mandatory-footnote {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+  color: #fde68a;
+  opacity: 0.9;
+}

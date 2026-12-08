@@ -14,6 +14,11 @@ import {
   UserCheck,
   Activity,
   Bell,
+  Pause,
+  Play,
+  AlertTriangle,
+  CheckCircle2,
+  Lock,
 } from 'lucide-react';
 import { openExternalUrl } from '../mobile';
 import { formatArabicDate, formatArabicTime } from '../utils/dateLocale';
@@ -23,14 +28,39 @@ import {
   CURRENT_APK_VERSION_CODE,
   CURRENT_APK_VERSION_NAME,
   DIRECT_APK_DOWNLOAD_URL,
+  EXPECTED_SIGNING_CERT_SHA256,
   SUPABASE_BROADCAST_SQL,
   publishRemoteBroadcast,
   fetchAdminBroadcasts,
   deleteAdminBroadcast,
+  toggleAdminBroadcastActive,
   fetchAdminUsersStats,
 } from '../services/remoteConfigService';
 
 const MotionDiv = motion.div;
+
+function formatBytesSize(bytes) {
+  const n = Number(bytes || 0);
+  if (n <= 0) return '0 MB';
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatSpeed(bps) {
+  const n = Number(bps || 0);
+  if (n <= 0) return '';
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB/s`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB/s`;
+}
+
+function formatEta(seconds) {
+  const s = Number(seconds);
+  if (!Number.isFinite(s) || s < 0) return '';
+  if (s < 60) return `${s} ثانية`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m} د ${rem} ث`;
+}
 
 export function UpdateAndBroadcastOverlay({
   updateInfo,
@@ -39,9 +69,144 @@ export function UpdateAndBroadcastOverlay({
   onDismissAnnouncement,
   onNavigate,
 }) {
+  const hasNativeUpdater = typeof window !== 'undefined' && Boolean(window.QuranApkUpdater);
+
+  const [dlState, setDlState] = useState(() => {
+    const initial = {
+      status: 'idle', // idle | downloading | paused | verifying | ready | error | needs_perm
+      percent: 0,
+      bytesDownloaded: 0,
+      totalBytes: Number(updateInfo?.fileSizeBytes || 0),
+      speedBps: 0,
+      etaSeconds: -1,
+      message: '',
+    };
+    if (updateInfo && hasNativeUpdater) {
+      try {
+        const raw = window.QuranApkUpdater.getCachedStatus(
+          Number(updateInfo.versionCode || 0),
+          Number(updateInfo.fileSizeBytes || 0),
+          updateInfo.sha256 || '',
+          updateInfo.signingCertSha256 || EXPECTED_SIGNING_CERT_SHA256
+        );
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            ...initial,
+            status: parsed.status || 'idle',
+            percent: Number(parsed.percent || 0),
+            bytesDownloaded: Number(parsed.bytesDownloaded || 0),
+            totalBytes: Number(parsed.totalBytes || updateInfo.fileSizeBytes || 0),
+          };
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return initial;
+  });
+
+  useEffect(() => {
+    if (!updateInfo || !hasNativeUpdater) return undefined;
+
+    const syncTimer = setTimeout(() => {
+      try {
+        const raw = window.QuranApkUpdater.getCachedStatus(
+          Number(updateInfo.versionCode || 0),
+          Number(updateInfo.fileSizeBytes || 0),
+          updateInfo.sha256 || '',
+          updateInfo.signingCertSha256 || EXPECTED_SIGNING_CERT_SHA256
+        );
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          setDlState((prev) => ({
+            ...prev,
+            status: parsed.status || 'idle',
+            percent: Number(parsed.percent || 0),
+            bytesDownloaded: Number(parsed.bytesDownloaded || 0),
+            totalBytes: Number(parsed.totalBytes || updateInfo.fileSizeBytes || 0),
+          }));
+        }
+      } catch {
+        // ignore
+      }
+    }, 0);
+
+    window.__onQuranApkUpdateEvent = (ev) => {
+      if (!ev || Number(ev.versionCode || 0) !== Number(updateInfo.versionCode || 0)) return;
+      setDlState((prev) => ({
+        ...prev,
+        status: ev.status || prev.status,
+        percent: Number(ev.percent ?? prev.percent),
+        bytesDownloaded: Number(ev.bytesDownloaded ?? prev.bytesDownloaded),
+        totalBytes: Number(ev.totalBytes ?? prev.totalBytes),
+        speedBps: Number(ev.speedBps || 0),
+        etaSeconds: Number(ev.etaSeconds ?? -1),
+        message: ev.message || prev.message,
+      }));
+    };
+
+    return () => {
+      clearTimeout(syncTimer);
+      delete window.__onQuranApkUpdateEvent;
+    };
+  }, [updateInfo, hasNativeUpdater]);
+
+  const handleStartOrResume = () => {
+    if (!updateInfo) return;
+    const url = updateInfo.apkDownloadUrl || DIRECT_APK_DOWNLOAD_URL;
+    if (!hasNativeUpdater) {
+      openExternalUrl(url);
+      return;
+    }
+    setDlState((prev) => ({
+      ...prev,
+      status: 'downloading',
+      message: 'نعمل على تجهيز أحدث إصدار لك...',
+    }));
+    window.QuranApkUpdater.startDownload(
+      JSON.stringify({
+        versionCode: Number(updateInfo.versionCode || 0),
+        apkUrl: url,
+        fileSizeBytes: Number(updateInfo.fileSizeBytes || 0),
+        sha256: updateInfo.sha256 || '',
+        signingCertSha256: updateInfo.signingCertSha256 || EXPECTED_SIGNING_CERT_SHA256,
+        minAndroidSdk: Number(updateInfo.minAndroidSdk || 26),
+      })
+    );
+  };
+
+  const handlePause = () => {
+    if (hasNativeUpdater) {
+      window.QuranApkUpdater.pauseDownload();
+    }
+  };
+
+  const handleInstall = () => {
+    if (!updateInfo || !hasNativeUpdater) return;
+    const started = window.QuranApkUpdater.installApk(
+      Number(updateInfo.versionCode || 0),
+      updateInfo.sha256 || '',
+      updateInfo.signingCertSha256 || EXPECTED_SIGNING_CERT_SHA256
+    );
+    if (!started) {
+      setDlState((prev) => ({
+        ...prev,
+        status: 'needs_perm',
+        message: 'يرجى تفعيل خيار السماح بتثبيت التطبيقات من هذا المصدر ثم الضغط مجدداً على تثبيت التحديث.',
+      }));
+    }
+  };
+
+  const isMandatory = Boolean(updateInfo?.forceUpdate);
+  const isDownloading = dlState.status === 'downloading' || dlState.status === 'verifying';
+  const isReady = dlState.status === 'ready';
+  const isPaused = dlState.status === 'paused';
+  const isError = dlState.status === 'error';
+
   return (
     <>
-      {announcement && (
+      {announcement && !isMandatory && (
         <div className="remote-broadcast-banner">
           <div className="remote-broadcast-icon">
             <Megaphone size={18} />
@@ -69,46 +234,140 @@ export function UpdateAndBroadcastOverlay({
       <AnimatePresence>
         {updateInfo && (
           <MotionDiv
-            className="reciter-picker-overlay"
+            className={`apk-update-overlay ${isMandatory ? 'mandatory-lock' : ''}`}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => {
-              if (!updateInfo.forceUpdate) onDismissUpdate();
+              if (!isMandatory && !isDownloading) onDismissUpdate();
             }}
           >
             <MotionDiv
-              className="reciter-picker-sheet update-modal-sheet"
-              initial={{ y: 50, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 50, opacity: 0 }}
+              className="apk-update-emerald-card"
+              initial={{ y: 40, scale: 0.96, opacity: 0 }}
+              animate={{ y: 0, scale: 1, opacity: 1 }}
+              exit={{ y: 30, scale: 0.96, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="update-modal-badge">
-                <Sparkles size={24} />
+              <div className="apk-update-emblem">
+                {isMandatory ? <Lock size={26} /> : isReady ? <CheckCircle2 size={28} /> : <Sparkles size={26} />}
               </div>
-              <h3>{updateInfo.title || 'يتوفر إصدار جديد من التطبيق'}</h3>
-              <span className="update-ver-pill">الإصدار الجديد {updateInfo.versionName}</span>
-              <p className="update-notes-text">
+
+              <span className="apk-update-kind-pill">
+                {isMandatory ? 'تحديث إلزامي لحماية التطبيق' : 'تحديث متوفر اختياري'}
+              </span>
+
+              <h3>يتوفر تحديث جديد لتطبيق القرآن الكريم</h3>
+
+              <div className="apk-update-versions-row">
+                <span className="apk-ver-chip current">الإصدار الحالي: {updateInfo.currentVersionName || CURRENT_APK_VERSION_NAME}</span>
+                <span className="apk-ver-arrow">←</span>
+                <span className="apk-ver-chip next">الإصدار الجديد: {updateInfo.versionName}</span>
+              </div>
+
+              {(updateInfo.fileSizeBytes > 0 || updateInfo.releaseDate) && (
+                <div className="apk-update-meta-row">
+                  {updateInfo.fileSizeBytes > 0 && <span>الحجم: {formatBytesSize(updateInfo.fileSizeBytes)}</span>}
+                  {updateInfo.releaseDate && <span>تاريخ الإصدار: {updateInfo.releaseDate}</span>}
+                </div>
+              )}
+
+              <p className="apk-update-notes">
                 {updateInfo.releaseNotes ||
-                  'تحديث جديد يتضمن تحسينات في الأداء وميزات إضافية لتجربة أفضل.'}
+                  'نعمل على تجهيز أحدث إصدار لك بتحسينات مهمة في الروايات والخطوط والأداء.'}
               </p>
-              <div className="update-modal-actions">
-                <button
-                  type="button"
-                  className="login-btn w-full"
-                  style={{ justifyContent: 'center' }}
-                  onClick={() => openExternalUrl(updateInfo.apkDownloadUrl || DIRECT_APK_DOWNLOAD_URL)}
-                >
-                  <DownloadCloud size={18} />
-                  <span>تحميل الإصدار الجديد</span>
-                </button>
-                {!updateInfo.forceUpdate && (
-                  <button type="button" className="setting-secondary-btn" onClick={onDismissUpdate}>
+
+              {/* Progress / Status Box */}
+              {dlState.status !== 'idle' && (
+                <div className={`apk-update-progress-panel status-${dlState.status}`}>
+                  <div className="apk-progress-status-line">
+                    <strong>
+                      {dlState.status === 'verifying'
+                        ? 'جارٍ التحقق من SHA-256 وتوقيع التطبيق...'
+                        : dlState.status === 'ready'
+                        ? 'تم تحميل التحديث بنجاح • التحديث جاهز للتثبيت'
+                        : dlState.status === 'paused'
+                        ? 'تم إيقاف التحميل مؤقتاً (محفوظ للاستكمال)'
+                        : dlState.status === 'error'
+                        ? dlState.message || 'تعذر الاتصال بالإنترنت، حاول مرة أخرى'
+                        : dlState.status === 'needs_perm'
+                        ? dlState.message
+                        : 'جارٍ تحميل التحديث، المرجو الانتظار'}
+                    </strong>
+                    {(dlState.percent > 0 || isDownloading) && (
+                      <span className="apk-pct-badge">{dlState.percent}%</span>
+                    )}
+                  </div>
+
+                  <div className="apk-progress-track">
+                    <div
+                      className={`apk-progress-fill ${isDownloading ? 'animated' : ''}`}
+                      style={{ width: `${Math.max(4, dlState.percent)}%` }}
+                    />
+                  </div>
+
+                  <div className="apk-progress-stats">
+                    <span>
+                      {formatBytesSize(dlState.bytesDownloaded)}
+                      {dlState.totalBytes > 0 ? ` / ${formatBytesSize(dlState.totalBytes)}` : ''}
+                    </span>
+                    {dlState.speedBps > 0 && isDownloading && (
+                      <span>
+                        {formatSpeed(dlState.speedBps)}
+                        {dlState.etaSeconds >= 0 ? ` • متبقي ${formatEta(dlState.etaSeconds)}` : ''}
+                      </span>
+                    )}
+                  </div>
+
+                  {isReady && (
+                    <div className="apk-verified-badges">
+                      <span><ShieldCheck size={13} /> تم التحقق من SHA-256 والتوقيع الرسمي ✓</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="apk-update-actions">
+                {isReady ? (
+                  <button type="button" className="apk-update-primary-btn" onClick={handleInstall}>
+                    <ShieldCheck size={18} />
+                    <span>تثبيت التحديث</span>
+                  </button>
+                ) : isDownloading ? (
+                  <button type="button" className="apk-update-secondary-btn" onClick={handlePause}>
+                    <Pause size={16} />
+                    <span>إيقاف التحميل مؤقتاً</span>
+                  </button>
+                ) : (
+                  <button type="button" className="apk-update-primary-btn" onClick={handleStartOrResume}>
+                    {isPaused || isError ? <Play size={18} /> : <DownloadCloud size={18} />}
+                    <span>
+                      {dlState.status === 'needs_perm'
+                        ? 'إعادة محاولة التثبيت'
+                        : isError
+                        ? dlState.bytesDownloaded > 0
+                          ? `استكمال التحميل (${dlState.percent}%)`
+                          : 'إعادة المحاولة'
+                        : isPaused
+                        ? `استكمال التحميل (${dlState.percent}%)`
+                        : 'تحديث الآن'}
+                    </span>
+                  </button>
+                )}
+
+                {!isMandatory && !isDownloading && (
+                  <button type="button" className="apk-update-later-btn" onClick={onDismissUpdate}>
                     لاحقاً
                   </button>
                 )}
               </div>
+
+              {isMandatory && (
+                <div className="apk-mandatory-footnote">
+                  <AlertTriangle size={13} />
+                  <span>لضمان سلامة نصوص القرآن وأمان الحساب، يلزم إكمال هذا التحديث قبل متابعة الاستخدام.</span>
+                </div>
+              )}
             </MotionDiv>
           </MotionDiv>
         )}
@@ -122,7 +381,12 @@ export function DeveloperBroadcastPanel({ user, notify }) {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [versionCode, setVersionCode] = useState(CURRENT_APK_VERSION_CODE + 1);
-  const [versionName, setVersionName] = useState('3.5');
+  const [versionName, setVersionName] = useState('4.1');
+  const [minSupportedVersion, setMinSupportedVersion] = useState(1);
+  const [minAndroidSdk, setMinAndroidSdk] = useState(26);
+  const [fileSizeBytes, setFileSizeBytes] = useState('');
+  const [sha256Hash, setSha256Hash] = useState('');
+  const [forceUpdateFlag, setForceUpdateFlag] = useState(false);
   const [apkUrl, setApkUrl] = useState(DIRECT_APK_DOWNLOAD_URL);
   const [sending, setSending] = useState(false);
   const [showSql, setShowSql] = useState(false);
@@ -203,6 +467,10 @@ export function DeveloperBroadcastPanel({ user, notify }) {
       if (notify) notify('أدخل عنواناً ونصاً للرسالة أولاً', 'error');
       return;
     }
+    if (kind === 'update' && !(finalApkUrl || apkUrl).startsWith('https://')) {
+      if (notify) notify('يجب أن يبدأ رابط ملف APK بـ https:// لضمان الأمان', 'error');
+      return;
+    }
     setSending(true);
     try {
       await publishRemoteBroadcast({
@@ -212,6 +480,11 @@ export function DeveloperBroadcastPanel({ user, notify }) {
         versionCode,
         versionName: finalVerName || versionName,
         apkUrl: finalApkUrl || apkUrl,
+        forceUpdate: kind === 'update' ? forceUpdateFlag : false,
+        minSupportedVersion: kind === 'update' ? Number(minSupportedVersion || 1) : 1,
+        minAndroidSdk: kind === 'update' ? Number(minAndroidSdk || 26) : 26,
+        fileSizeBytes: kind === 'update' ? Number(fileSizeBytes || 0) : 0,
+        sha256: kind === 'update' ? sha256Hash.trim() : '',
         targetEmail: targetUser?.email || null,
         targetClientId: targetUser?.clientId || null,
         targetLabel: targetUser?.label || null,
@@ -508,35 +781,75 @@ export function DeveloperBroadcastPanel({ user, notify }) {
         />
 
         {kind === 'update' && (
-          <div className="grid-2">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            <div className="grid-2">
+              <input
+                type="number"
+                min={CURRENT_APK_VERSION_CODE + 1}
+                value={versionCode}
+                onChange={(e) => setVersionCode(parseInt(e.target.value, 10) || CURRENT_APK_VERSION_CODE + 1)}
+                placeholder="رقم النسخة (Code)"
+              />
+              <ImeInput
+                ref={versionNameInputRef}
+                type="text"
+                debounceMs={0}
+                value={versionName}
+                onChange={(val) => setVersionName(val)}
+                placeholder="اسم الإصدار (مثلاً 4.1)"
+              />
+            </div>
+            <div className="grid-2">
+              <input
+                type="number"
+                min="1"
+                value={minSupportedVersion}
+                onChange={(e) => setMinSupportedVersion(parseInt(e.target.value, 10) || 1)}
+                placeholder="أدنى Version Code مسموح"
+                title="أي إصدار أقل من هذا الرقم سيصبح التحديث إلزامياً له"
+              />
+              <input
+                type="number"
+                min="24"
+                max="37"
+                value={minAndroidSdk}
+                onChange={(e) => setMinAndroidSdk(parseInt(e.target.value, 10) || 26)}
+                placeholder="أدنى Android SDK (26 = 8.0)"
+              />
+            </div>
+            <div className="grid-2">
+              <input
+                type="number"
+                min="0"
+                value={fileSizeBytes}
+                onChange={(e) => setFileSizeBytes(e.target.value)}
+                placeholder="حجم APK بالبايت (اختياري)"
+              />
+              <button
+                type="button"
+                className={`surah-filter-pill ${forceUpdateFlag ? 'active' : ''}`}
+                onClick={() => setForceUpdateFlag((p) => !p)}
+              >
+                {forceUpdateFlag ? '🔒 تحديث إجباري' : '✨ تحديث اختياري'}
+              </button>
+            </div>
             <input
-              type="number"
-              min={CURRENT_APK_VERSION_CODE + 1}
-              value={versionCode}
-              onChange={(e) => setVersionCode(parseInt(e.target.value, 10) || CURRENT_APK_VERSION_CODE + 1)}
-              placeholder="رقم النسخة (Code)"
+              type="text"
+              value={sha256Hash}
+              onChange={(e) => setSha256Hash(e.target.value)}
+              placeholder="قيمة SHA-256 للتحقق من سلامة APK (64 حرف hex)"
+              dir="ltr"
             />
             <ImeInput
-              ref={versionNameInputRef}
+              ref={apkUrlInputRef}
               type="text"
               debounceMs={0}
-              value={versionName}
-              onChange={(val) => setVersionName(val)}
-              placeholder="اسم الإصدار (مثلاً 3.3)"
+              value={apkUrl}
+              onChange={(val) => setApkUrl(val)}
+              placeholder="رابط HTTPS لتحميل ملف APK"
+              dir="ltr"
             />
           </div>
-        )}
-
-        {kind === 'update' && (
-          <ImeInput
-            ref={apkUrlInputRef}
-            type="text"
-            debounceMs={0}
-            value={apkUrl}
-            onChange={(val) => setApkUrl(val)}
-            placeholder="رابط صفحة تحميل الإصدار الجديد"
-            dir="ltr"
-          />
         )}
 
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -612,24 +925,52 @@ export function DeveloperBroadcastPanel({ user, notify }) {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
                       <strong style={{ fontSize: '0.82rem' }}>{item.title}</strong>
                       <span style={{ fontSize: '0.7rem', color: 'var(--primary)', fontWeight: 700 }}>
-                        {item.kind === 'update' ? `تحديث ${item.version_name || ''}` : item.target_label ? `خاص: ${item.target_label}` : 'للجميع'}
+                        {item.kind === 'update'
+                          ? `تحديث ${item.version_name || ''} ${item.force_update ? '(إلزامي)' : '(اختياري)'}`
+                          : item.target_label
+                          ? `خاص: ${item.target_label}`
+                          : 'للجميع'}
                       </span>
+                      {item.active === false && (
+                        <span style={{ fontSize: '0.68rem', color: '#b45309', fontWeight: 800 }}>• متوقف</span>
+                      )}
                     </div>
                     <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', margin: '0.15rem 0 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {item.body}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    className="notif-mini-pill"
-                    disabled={deletingId === item.id}
-                    onClick={() => handleDeleteBroadcast(item.id)}
-                    style={{ color: '#dc2626', borderColor: 'rgba(220,38,38,0.35)', flexShrink: 0 }}
-                    title="حذف الرسالة"
-                  >
-                    <Trash2 size={13} />
-                    <span>{deletingId === item.id ? '...' : 'حذف'}</span>
-                  </button>
+                  <div style={{ display: 'flex', gap: '0.3rem', flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="notif-mini-pill"
+                      onClick={async () => {
+                        try {
+                          const nextState = item.active === false;
+                          await toggleAdminBroadcastActive(item.id, nextState);
+                          setSentList((prev) =>
+                            prev.map((row) => (row.id === item.id ? { ...row, active: nextState } : row))
+                          );
+                          window.dispatchEvent(new CustomEvent('quran-remote-refresh'));
+                          notify?.(nextState ? 'تمت إعادة تفعيل النشر ✓' : 'تم إيقاف نشر التحديث/الرسالة ✓', 'info');
+                        } catch {
+                          notify?.('تعذر تغيير حالة النشر', 'error');
+                        }
+                      }}
+                    >
+                      {item.active === false ? 'تفعيل' : 'إيقاف النشر'}
+                    </button>
+                    <button
+                      type="button"
+                      className="notif-mini-pill"
+                      disabled={deletingId === item.id}
+                      onClick={() => handleDeleteBroadcast(item.id)}
+                      style={{ color: '#dc2626', borderColor: 'rgba(220,38,38,0.35)' }}
+                      title="حذف الرسالة"
+                    >
+                      <Trash2 size={13} />
+                      <span>{deletingId === item.id ? '...' : 'حذف'}</span>
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   Settings,
-  Type,
   Bell,
   Volume2,
   Clock,
@@ -13,7 +12,8 @@ import {
 } from 'lucide-react';
 import { openExternalUrl } from '../mobile';
 import { DeveloperBroadcastPanel } from './UpdateAndBroadcastModal';
-import { QURAN_FONTS } from '../data/quranFonts';
+import RiwayatSettingsSection from './RiwayatSettingsSection';
+import MushafFontsSection from './MushafFontsSection';
 import { formatArabicDate, formatArabicTime } from '../utils/dateLocale';
 
 const PRAYER_METHODS = [
@@ -31,6 +31,14 @@ export default function SettingsView({
   setReadingFontSize,
   readingFontFamily,
   setReadingFontFamily,
+  readingLineHeight,
+  setReadingLineHeight,
+  readingContrast,
+  setReadingContrast,
+  readingTheme,
+  setReadingTheme,
+  activeRiwayaId,
+  onSelectRiwaya,
   language,
   setLanguage,
   prayerMethod,
@@ -59,33 +67,32 @@ export default function SettingsView({
       </div>
 
       <div className="settings-list">
-        <div className="card settings-group">
-          <h3>المظهر واللغة</h3>
-          <div className="setting-col">
-            <div className="setting-label">
-              <div>
-                <strong>المظهر</strong>
-                <small>نهاري / ليلي / تلقائي حسب الهاتف</small>
-              </div>
-            </div>
-            <div className="pill-choice-row">
-              {[
-                { id: 'light', label: 'نهاري ☀️' },
-                { id: 'dark', label: 'ليلي 🌙' },
-                { id: 'auto', label: 'تلقائي 📱' },
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className={`setting-action-pill ${themeMode === opt.id ? 'active' : ''}`}
-                  onClick={() => setThemeMode(opt.id)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
+        <RiwayatSettingsSection
+          activeRiwayaId={activeRiwayaId}
+          onSelectRiwaya={onSelectRiwaya}
+          notify={notify}
+          readingFontFamily={readingFontFamily}
+        />
 
+        <MushafFontsSection
+          readingFontFamily={readingFontFamily}
+          setReadingFontFamily={setReadingFontFamily}
+          readingFontSize={readingFontSize}
+          setReadingFontSize={setReadingFontSize}
+          readingLineHeight={readingLineHeight}
+          setReadingLineHeight={setReadingLineHeight}
+          readingContrast={readingContrast}
+          setReadingContrast={setReadingContrast}
+          readingTheme={readingTheme}
+          setReadingTheme={setReadingTheme}
+          themeMode={themeMode}
+          setThemeMode={setThemeMode}
+          activeRiwayaId={activeRiwayaId}
+          notify={notify}
+        />
+
+        <div className="card settings-group">
+          <h3>اللغة</h3>
           <div className="setting-row">
             <div className="setting-label">
               <Globe size={18} />
@@ -108,51 +115,6 @@ export default function SettingsView({
                   {opt.label}
                 </button>
               ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="card settings-group">
-          <h3>القراءة والخط العربي</h3>
-          <div className="setting-col">
-            <div className="setting-label">
-              <Type size={18} />
-              <strong>حجم خط القرآن ({readingFontSize}px)</strong>
-            </div>
-            <input
-              type="range"
-              min="20"
-              max="52"
-              value={readingFontSize}
-              onChange={(e) => setReadingFontSize(parseInt(e.target.value, 10))}
-            />
-            <div
-              className="font-preview-box"
-              style={{ fontSize: `${readingFontSize}px`, fontFamily: readingFontFamily }}
-            >
-              بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
-            </div>
-          </div>
-
-          <div className="setting-col">
-            <label className="label">نوع الخط العربي</label>
-            <div className="font-choice-stack">
-              {QURAN_FONTS.map((f) => {
-                const isSelected = readingFontFamily === f.id;
-                return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    className={`font-choice-card ${isSelected ? 'active' : ''}`}
-                    onClick={() => setReadingFontFamily(f.id)}
-                  >
-                    <span className="font-choice-name">{f.name}</span>
-                    <span className="font-choice-sample" style={{ fontFamily: f.id }}>
-                      بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
-                    </span>
-                  </button>
-                );
-              })}
             </div>
           </div>
         </div>
