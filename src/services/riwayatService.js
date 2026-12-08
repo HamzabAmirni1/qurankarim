@@ -152,6 +152,19 @@ async function readNativeRiwayaFile(riwayaId) {
 
 export async function getRiwayaDownloadStatus(riwayaId) {
   const def = getRiwayaById(riwayaId);
+  if (def.bundledOffline && def.localUrl) {
+    return {
+      riwayaId,
+      downloaded: true,
+      verified: true,
+      bundledOffline: true,
+      paused: false,
+      percent: 100,
+      bytesLoaded: def.expectedBytes,
+      totalBytes: def.expectedBytes,
+      sha256: def.expectedSha256,
+    };
+  }
   const completed = await idbGet(STORE_COMPLETE, riwayaId);
   if (completed && completed.verified && Array.isArray(completed.verses)) {
     return {
@@ -376,6 +389,23 @@ export async function downloadRiwayaPackage(riwayaId, onProgress) {
 export async function loadRiwayaSurahMap(riwayaId) {
   if (memorySurahsByRiwaya.has(riwayaId)) {
     return memorySurahsByRiwaya.get(riwayaId);
+  }
+
+  const def = getRiwayaById(riwayaId);
+  if (def?.localUrl) {
+    try {
+      const res = await fetch(def.localUrl);
+      if (res.ok) {
+        const arr = await res.json();
+        if (Array.isArray(arr) && arr.length >= 6000) {
+          const map = buildSurahIndexFromKfgqpcArray(arr);
+          memorySurahsByRiwaya.set(riwayaId, map);
+          return map;
+        }
+      }
+    } catch {
+      // Fall through to IDB / native storage
+    }
   }
 
   const stored = await idbGet(STORE_COMPLETE, riwayaId);

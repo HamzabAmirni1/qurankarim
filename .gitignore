@@ -35,3 +35,4 @@ key.properties
 *.keystore
 .netlify
 android/app/src/main/assets/public
+*.aab

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useDeferredValue } from 'react';
 import { Search, BookOpen, Loader2, ArrowLeft, Play } from 'lucide-react';
 import ImeInput from './ImeInput';
+import { loadRiwayaSurahMap } from '../services/riwayatService';
 
 function normalizeArabic(text = '') {
   return String(text)
@@ -11,7 +12,7 @@ function normalizeArabic(text = '') {
     .trim();
 }
 
-export default function QuranSearchView({ surahs, onOpenSurah, onPlaySurah }) {
+export default function QuranSearchView({ surahs, riwayaId = 'warsh', onOpenSurah, onPlaySurah }) {
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
   const [quranData, setQuranData] = useState(null);
@@ -19,21 +20,43 @@ export default function QuranSearchView({ surahs, onOpenSurah, onPlaySurah }) {
 
   useEffect(() => {
     let active = true;
-    fetch('./data/quran.json')
-      .then((r) => r.json())
-      .then((json) => {
-        if (active) setQuranData(json?.data?.surahs || []);
-      })
-      .catch(() => {
-        if (active) setQuranData([]);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    (async () => {
+      try {
+        const map = await loadRiwayaSurahMap(riwayaId);
+        if (active && map && map.size >= 114) {
+          const list = [];
+          for (const [id, entry] of map.entries()) {
+            const meta = surahs.find((s) => Number(s.id) === Number(id));
+            list.push({
+              number: Number(id),
+              name: meta?.name || `سورة ${id}`,
+              ayahs: entry.ayahs,
+            });
+          }
+          list.sort((a, b) => a.number - b.number);
+          setQuranData(list);
+          setLoading(false);
+          return;
+        }
+      } catch {
+        // Fall through to bundled Hafs quran.json
+      }
+      fetch('./data/quran.json')
+        .then((r) => r.json())
+        .then((json) => {
+          if (active) setQuranData(json?.data?.surahs || []);
+        })
+        .catch(() => {
+          if (active) setQuranData([]);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    })();
     return () => {
       active = false;
     };
-  }, []);
+  }, [riwayaId, surahs]);
 
   const results = useMemo(() => {
     const q = normalizeArabic(deferredQuery);

@@ -182,3 +182,22 @@ export function isNativeAdhanPlaying() {
     return false;
   }
 }
+
+export function canUseNativeFullScreenIntent() {
+  try {
+    if (window.QuranAndroidOverlays?.canUseFullScreenIntent) {
+      return Boolean(window.QuranAndroidOverlays.canUseFullScreenIntent());
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function requestNativeFullScreenIntentPermission() {
+  try {
+    window.QuranAndroidOverlays?.requestFullScreenIntentPermission?.();
+  } catch {
+    // ignore
+  }
+}

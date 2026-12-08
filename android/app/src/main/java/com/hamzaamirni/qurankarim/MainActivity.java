@@ -267,6 +267,34 @@ public class MainActivity extends BridgeActivity {
                 }
 
                 @JavascriptInterface
+                public boolean canUseFullScreenIntent() {
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
+                        return nm == null || nm.canUseFullScreenIntent();
+                    }
+                    return true;
+                }
+
+                @JavascriptInterface
+                public void requestFullScreenIntentPermission() {
+                    runOnUiThread(() -> {
+                        try {
+                            if (Build.VERSION.SDK_INT >= 34) {
+                                Intent intent = new Intent(
+                                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                    Uri.parse("package:" + getPackageName())
+                                );
+                                startActivity(intent);
+                            } else {
+                                openAppDetails();
+                            }
+                        } catch (Exception e) {
+                            openAppDetails();
+                        }
+                    });
+                }
+
+                @JavascriptInterface
                 public void configureOverlay(String configJson) {
                     IslamicPrefsHelper.saveOverlayConfigAndSchedule(MainActivity.this, configJson);
                 }
@@ -324,55 +352,64 @@ public class MainActivity extends BridgeActivity {
                 }
             }, "QuranAndroidOverlays");
 
-            apkUpdateEventListener = jsonPayload -> runOnUiThread(() -> {
-                if (getBridge() == null || getBridge().getWebView() == null) return;
-                String js = "window.__onQuranApkUpdateEvent && window.__onQuranApkUpdateEvent(" + jsonPayload + ");";
-                getBridge().getWebView().evaluateJavascript(js, null);
-            });
-            ApkUpdater.setEventListener(apkUpdateEventListener);
-
             getBridge().getWebView().addJavascriptInterface(new Object() {
                 @JavascriptInterface
-                public String getInstalledInfo() {
-                    return ApkUpdater.getInstalledInfoJson(MainActivity.this);
+                public boolean isPlayStore() {
+                    return BuildConfig.IS_PLAY_STORE;
                 }
+            }, "QuranBuildInfo");
 
-                @JavascriptInterface
-                public boolean canRequestPackageInstalls() {
-                    return ApkUpdater.canRequestPackageInstalls(MainActivity.this);
-                }
+            if (!BuildConfig.IS_PLAY_STORE) {
+                apkUpdateEventListener = jsonPayload -> runOnUiThread(() -> {
+                    if (getBridge() == null || getBridge().getWebView() == null) return;
+                    String js = "window.__onQuranApkUpdateEvent && window.__onQuranApkUpdateEvent(" + jsonPayload + ");";
+                    getBridge().getWebView().evaluateJavascript(js, null);
+                });
+                ApkUpdater.setEventListener(apkUpdateEventListener);
 
-                @JavascriptInterface
-                public String getCachedStatus(int versionCode, long expectedSize, String expectedSha256, String expectedCertSha256) {
-                    return ApkUpdater.getCachedDownloadStatusJson(
-                        MainActivity.this,
-                        versionCode,
-                        expectedSize,
-                        expectedSha256,
-                        expectedCertSha256
-                    );
-                }
+                getBridge().getWebView().addJavascriptInterface(new Object() {
+                    @JavascriptInterface
+                    public String getInstalledInfo() {
+                        return ApkUpdater.getInstalledInfoJson(MainActivity.this);
+                    }
 
-                @JavascriptInterface
-                public void startDownload(String configJson) {
-                    ApkUpdater.startDownload(MainActivity.this, configJson);
-                }
+                    @JavascriptInterface
+                    public boolean canRequestPackageInstalls() {
+                        return ApkUpdater.canRequestPackageInstalls(MainActivity.this);
+                    }
 
-                @JavascriptInterface
-                public void pauseDownload() {
-                    ApkUpdater.pauseDownload();
-                }
+                    @JavascriptInterface
+                    public String getCachedStatus(int versionCode, long expectedSize, String expectedSha256, String expectedCertSha256) {
+                        return ApkUpdater.getCachedDownloadStatusJson(
+                            MainActivity.this,
+                            versionCode,
+                            expectedSize,
+                            expectedSha256,
+                            expectedCertSha256
+                        );
+                    }
 
-                @JavascriptInterface
-                public boolean installApk(int versionCode, String expectedSha256, String expectedCertSha256) {
-                    return ApkUpdater.installApk(
-                        MainActivity.this,
-                        versionCode,
-                        expectedSha256,
-                        expectedCertSha256
-                    );
-                }
-            }, "QuranApkUpdater");
+                    @JavascriptInterface
+                    public void startDownload(String configJson) {
+                        ApkUpdater.startDownload(MainActivity.this, configJson);
+                    }
+
+                    @JavascriptInterface
+                    public void pauseDownload() {
+                        ApkUpdater.pauseDownload();
+                    }
+
+                    @JavascriptInterface
+                    public boolean installApk(int versionCode, String expectedSha256, String expectedCertSha256) {
+                        return ApkUpdater.installApk(
+                            MainActivity.this,
+                            versionCode,
+                            expectedSha256,
+                            expectedCertSha256
+                        );
+                    }
+                }, "QuranApkUpdater");
+            }
         }
 
         // Paint initial cold-start surface emerald so dark mode never flashes a black frame before WebView loads

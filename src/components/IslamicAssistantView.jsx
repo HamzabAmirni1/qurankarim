@@ -1428,7 +1428,7 @@ ${officialTafsir ? `التفسير الميسر المرجعي: ${officialTafsir
                       {h.category && <span className="ai-source-badge local">{h.category}</span>}
                       {h.grade && <small style={{ color: 'var(--primary)', fontWeight: 700 }}>{h.grade}</small>}
                     </div>
-                    <p style={{ fontFamily: "'Amiri Quran', serif", fontSize: '1.08rem', lineHeight: 1.9, margin: 0, color: 'var(--text-main)' }}>
+                    <p style={{ fontFamily: "var(--quran-reading-font, 'Amiri Quran', serif)", fontSize: '1.08rem', lineHeight: 1.9, margin: 0, color: 'var(--text-main)' }}>
                       {h.arabic}
                     </p>
                     <small style={{ color: 'var(--primary)', fontWeight: 700 }}>

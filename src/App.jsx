@@ -14,6 +14,7 @@ import {
   LINE_HEIGHT_STORAGE_KEY,
   CONTRAST_STORAGE_KEY,
   getFontById,
+  getRecommendedFontForRiwaya,
   isFontCompatibleWithRiwaya,
 } from './data/quranFonts';
 import {
@@ -322,7 +323,8 @@ function App() {
   const [readingFontSize, setReadingFontSize] = useState(() => parseInt(localStorage.getItem('readingFontSize'), 10) || 28);
   const [readingFontFamily, setReadingFontFamily] = useState(() => {
     const saved = localStorage.getItem('readingFontFamily');
-    return QURAN_FONTS.some((f) => f.id === saved) ? saved : "'Amiri Quran', serif";
+    if (QURAN_FONTS.some((f) => f.id === saved)) return saved;
+    return getRecommendedFontForRiwaya(getStoredRiwayaId()).id;
   });
   const [readingLineHeight, setReadingLineHeight] = useState(() => {
     const v = parseFloat(localStorage.getItem(LINE_HEIGHT_STORAGE_KEY));
@@ -430,7 +432,10 @@ function App() {
 
   useEffect(() => { localStorage.setItem('language', language); }, [language]);
   useEffect(() => { localStorage.setItem('readingFontSize', String(readingFontSize)); }, [readingFontSize]);
-  useEffect(() => { localStorage.setItem('readingFontFamily', readingFontFamily); }, [readingFontFamily]);
+  useEffect(() => {
+    localStorage.setItem('readingFontFamily', readingFontFamily);
+    document.documentElement.style.setProperty('--quran-reading-font', readingFontFamily);
+  }, [readingFontFamily]);
   useEffect(() => { localStorage.setItem(LINE_HEIGHT_STORAGE_KEY, String(readingLineHeight)); }, [readingLineHeight]);
   useEffect(() => { localStorage.setItem(CONTRAST_STORAGE_KEY, readingContrast); }, [readingContrast]);
   useEffect(() => { localStorage.setItem('readingTheme', readingTheme); }, [readingTheme]);
@@ -1002,8 +1007,7 @@ function App() {
     }
     if (initialList?.length) {
       setReciters(initialList);
-      const matched = matchReciterForRiwaya(initialList, riwayaId);
-      setSelectedReciter((prev) => prev || matched.chosen || initialList[0]);
+      setSelectedReciter((prev) => matchReciterForRiwaya(initialList, riwayaId, prev?.id).chosen || initialList[0]);
     }
     setLoading(false);
     hideSplashScreen();
@@ -1015,8 +1019,7 @@ function App() {
         if (data?.reciters?.length) {
           setReciters(data.reciters);
           localStorage.setItem('cached_reciters', JSON.stringify(data.reciters));
-          const matched = matchReciterForRiwaya(data.reciters, riwayaId);
-          setSelectedReciter((prev) => prev || matched.chosen || data.reciters[0]);
+          setSelectedReciter((prev) => matchReciterForRiwaya(data.reciters, riwayaId, prev?.id).chosen || data.reciters[0]);
         }
       })
       .catch(() => {
@@ -1387,10 +1390,11 @@ function App() {
       }
     }
 
-    // Ensure font compatibility with this Riwaya (especially Warsh Dabt marks)
+    // Switch automatically to compatible KFGQPC Mushaf font when needed
     const currentFont = getFontById(readingFontFamily);
-    if (!isFontCompatibleWithRiwaya(currentFont, def.id)) {
-      setReadingFontFamily("'Amiri Quran', serif");
+    const isSingleRiwayaFont = Array.isArray(currentFont?.compatibleRiwayat) && currentFont.compatibleRiwayat.length === 1;
+    if (!isFontCompatibleWithRiwaya(currentFont, def.id) || isSingleRiwayaFont) {
+      setReadingFontFamily(getRecommendedFontForRiwaya(def.id).id);
     }
 
     notify(`تم التبديل إلى ${def.nameAr} ✓`, 'success');
@@ -2463,7 +2467,7 @@ function App() {
         )}
 
         {activeSection === 'search' && (
-          <QuranSearchView surahs={surahs} onOpenSurah={(s, ayahNum) => openReadingMode(s, ayahNum)} onPlaySurah={(s) => playSurah(s)} />
+          <QuranSearchView surahs={surahs} riwayaId={riwayaId} onOpenSurah={(s, ayahNum) => openReadingMode(s, ayahNum)} onPlaySurah={(s) => playSurah(s)} />
         )}
 
         {activeSection === 'khatma' && (
@@ -2553,7 +2557,7 @@ function App() {
         )}
 
         {activeSection === 'hifz' && (
-          <HifzPlannerView surahs={surahs} onOpenSurah={(s, ayahNum) => openReadingMode(s, ayahNum)} onPlayAyah={playAyahAudio} notify={notify} />
+          <HifzPlannerView surahs={surahs} riwayaId={riwayaId} onOpenSurah={(s, ayahNum) => openReadingMode(s, ayahNum)} onPlayAyah={playAyahAudio} notify={notify} />
         )}
 
         {(activeSection === 'journey' || activeSection === 'stats') && (
@@ -3108,8 +3112,9 @@ function App() {
                             جميع الخطوط مدمجة وتدعم رسم المصحف وعلامات الوقف والتشكيل الكامل بدقة بدون إنترنت:
                           </p>
                           <div className="font-choice-stack">
-                            {QURAN_FONTS.filter((f) => isFontCompatibleWithRiwaya(f, riwayaId) || f.id === readingFontFamily).map((f) => {
+                            {QURAN_FONTS.map((f) => {
                               const active = readingFontFamily === f.id;
+                              const compat = isFontCompatibleWithRiwaya(f, riwayaId);
                               return (
                                 <button
                                   key={f.id}
@@ -3122,7 +3127,12 @@ function App() {
                                   }}
                                 >
                                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                                    <span className="font-choice-name">{f.name}</span>
+                                    <span className="font-choice-name">
+                                      {f.name}{' '}
+                                      {compat && (
+                                        <small style={{ color: 'var(--primary)', fontWeight: 700 }}>(متوافق ✓)</small>
+                                      )}
+                                    </span>
                                     {active && <Check size={16} color="var(--primary)" />}
                                   </div>
                                   <small style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>{f.desc}</small>

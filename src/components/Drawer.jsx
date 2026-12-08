@@ -37,6 +37,7 @@ import {
   LogOut,
 } from 'lucide-react';
 import { isNativePlatform } from '../mobile';
+import { CURRENT_APK_VERSION_NAME } from '../services/remoteConfigService';
 
 const MotionDiv = motion.div;
 
@@ -249,7 +250,7 @@ export default function Drawer({
 
             <div className="drawer-footer">
               <strong>Hamza Amirni • حمزة اعمرني</strong>
-              <div>مطور ومبرمج برمجيات إسلامية • الإصدار 3.0</div>
+              <div>مطور ومبرمج برمجيات إسلامية • الإصدار {CURRENT_APK_VERSION_NAME}</div>
             </div>
           </MotionDiv>
         </MotionDiv>

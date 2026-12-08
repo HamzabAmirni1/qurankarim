@@ -38,6 +38,8 @@ import {
   getNativeOverlayTapCount,
   testNativeAdhanAlert,
   stopNativeAdhanNow,
+  canUseNativeFullScreenIntent,
+  requestNativeFullScreenIntentPermission,
 } from '../services/nativeOverlayService';
 import { Capacitor } from '@capacitor/core';
 import {
@@ -83,9 +85,11 @@ export default function NotificationCenterView({
   const [adhanPrefs, setAdhanPrefs] = useState(() => loadAdhanPrefs());
   const [overlayPerm, setOverlayPerm] = useState(() => canDrawNativeOverlays());
   const [exactNativePerm, setExactNativePerm] = useState(() => canScheduleNativeExactAlarms());
+  const [fullScreenPerm, setFullScreenPerm] = useState(() => canUseNativeFullScreenIntent());
   const [overlayTaps, setOverlayTaps] = useState(() => getNativeOverlayTapCount());
   const [newOverlayTime, setNewOverlayTime] = useState('10:30');
   const [newOverlayPhrase, setNewOverlayPhrase] = useState('');
+  const [permModal, setPermModal] = useState(null);
 
   const invocations = getInvocationBlueprints();
   const quranItems = getQuranBlueprints();
@@ -100,17 +104,24 @@ export default function NotificationCenterView({
     const refreshTimer = setTimeout(() => {
       if (active) setUpcomingList(getCachedUpcomingNotifications());
     }, 450);
-    const refreshNativePerms = () => {
+    const refreshNativePerms = async () => {
       if (!active) return;
       setOverlayPerm(canDrawNativeOverlays());
       setExactNativePerm(canScheduleNativeExactAlarms());
+      setFullScreenPerm(canUseNativeFullScreenIntent());
       setOverlayTaps(getNativeOverlayTapCount());
+      try {
+        const res = await checkNotificationPermissions();
+        if (active) setPermState(res);
+      } catch { /* ignore */ }
     };
     window.addEventListener('focus', refreshNativePerms);
+    document.addEventListener('visibilitychange', refreshNativePerms);
     return () => {
       active = false;
       clearTimeout(refreshTimer);
       window.removeEventListener('focus', refreshNativePerms);
+      document.removeEventListener('visibilitychange', refreshNativePerms);
     };
   }, [prefs, prayerTimes]);
 
@@ -121,8 +132,27 @@ export default function NotificationCenterView({
     }, 4000);
   };
 
-  const handleToggleMaster = () => {
-    onUpdatePrefs({ ...prefs, masterEnabled: !prefs.masterEnabled });
+  const handleToggleMaster = async () => {
+    const nextEnabled = !prefs.masterEnabled;
+    onUpdatePrefs({ ...prefs, masterEnabled: nextEnabled });
+    if (nextEnabled && isNative) {
+      const res = await checkNotificationPermissions();
+      setPermState(res);
+      if (res.display !== 'granted' || res.exactAlarm !== 'granted') {
+        setPermModal({
+          title: 'مطلوب تفعيل صلاحية الإشعارات',
+          reason: 'لكي تصلك تنبيهات الصلوات الخمس والأذكار والختمة في وقتها الدقيق حتى عندما يكون الهاتف مغلقاً، يجب تفعيل هذه الصلاحيات:',
+          items: [
+            ...(res.display !== 'granted'
+              ? [{ id: 'notif', label: 'السماح بإشعارات التطبيق', btn: 'تفعيل الإشعارات الآن', onFix: handleRequestPerms }]
+              : []),
+            ...(res.exactAlarm !== 'granted'
+              ? [{ id: 'exact', label: 'السماح بالمنبهات والتوقيت الدقيق', btn: 'فتح إعداد التوقيت الدقيق', onFix: handleRequestExact }]
+              : []),
+          ],
+        });
+      }
+    }
   };
 
   const handleEnableAll = () => {
@@ -227,15 +257,58 @@ export default function NotificationCenterView({
   };
 
   const handleUpdateOverlayPrefs = (patch) => {
+    const enabling = patch.enabled === true && !overlayPrefs.enabled;
     const next = { ...overlayPrefs, ...patch };
     setOverlayPrefs(next);
     saveOverlayPrefs(next);
+    if (enabling && isNative) {
+      const hasOverlay = canDrawNativeOverlays();
+      const hasExact = canScheduleNativeExactAlarms();
+      if (!hasOverlay || !hasExact) {
+        setPermModal({
+          title: 'صلاحية مطلوبة لتشغيل نافذة الاستغفار',
+          reason: 'يجب تفعيل الصلاحيات التالية في إعدادات الهاتف لكي تظهر لك نافذة الاستغفار المنبثقة فوق التطبيقات الأخرى وتعمل تلقائياً في مواعيدها:',
+          items: [
+            ...(!hasOverlay
+              ? [{ id: 'overlay', label: 'الظهور فوق التطبيقات الأخرى (Overlay)', btn: 'فتح وتفعيل الصلاحية', onFix: requestNativeOverlayPermission }]
+              : []),
+            ...(!hasExact
+              ? [{ id: 'exact', label: 'السماح بالمنبهات الدقيقة لتشغيل الذكر بوقته', btn: 'تفعيل المنبهات الدقيقة', onFix: requestNativeExactAlarmPermission }]
+              : []),
+          ],
+        });
+      }
+    }
   };
 
-  const handleUpdateAdhanPrefs = (patch) => {
+  const handleUpdateAdhanPrefs = async (patch) => {
+    const enabling = patch.enabled === true && !adhanPrefs.enabled;
     const next = { ...adhanPrefs, ...patch };
     setAdhanPrefs(next);
     saveAdhanPrefs(next, prayerTimes, city);
+    if (enabling && isNative) {
+      const res = await checkNotificationPermissions();
+      setPermState(res);
+      const hasExact = canScheduleNativeExactAlarms();
+      const hasFullScreen = canUseNativeFullScreenIntent();
+      if (res.display !== 'granted' || !hasExact || !hasFullScreen) {
+        setPermModal({
+          title: 'صلاحيات الأذان وظهور واجهة شاشة القفل',
+          reason: 'لكي يشتغل صوت الأذان وتظهر واجهته الكاملة تلقائياً حتى عندما تكون شاشة الهاتف مقفلة أو مطفأة، يجب تفعيل الصلاحيات التالية:',
+          items: [
+            ...(res.display !== 'granted'
+              ? [{ id: 'notif', label: 'إذن الإشعارات', btn: 'منح إذن الإشعارات', onFix: handleRequestPerms }]
+              : []),
+            ...(!hasExact
+              ? [{ id: 'exact', label: 'إذن المنبهات الدقيقة (لأذان في الثانية المضبوطة)', btn: 'تفعيل التوقيت الدقيق', onFix: requestNativeExactAlarmPermission }]
+              : []),
+            ...(!hasFullScreen
+              ? [{ id: 'fsi', label: 'الظهور على شاشة القفل (Full-Screen Alert)', btn: 'تفعيل ظهور واجهة القفل', onFix: requestNativeFullScreenIntentPermission }]
+              : []),
+          ],
+        });
+      }
+    }
   };
 
   const handleTestPreview = async () => {
@@ -731,6 +804,24 @@ export default function NotificationCenterView({
                   <span>إيقاف الأذان فوراً</span>
                 </button>
               )}
+              {isNative && !fullScreenPerm && (
+                <button
+                  type="button"
+                  className="notif-action-btn"
+                  onClick={() =>
+                    setPermModal({
+                      title: 'إظهار الأذان على شاشة القفل',
+                      reason: 'على إصدارات Android الحديثة، يلزم تفعيل إذن التنبيه بملء الشاشة لكي تظهر واجهة الأذان فوق شاشة القفل عند إطفاء الهاتف.',
+                      items: [
+                        { id: 'fsi', label: 'تنبيهات ملء الشاشة (Full-Screen Intent)', btn: 'فتح التفعيل الآن', onFix: requestNativeFullScreenIntentPermission },
+                      ],
+                    })
+                  }
+                >
+                  <Smartphone size={14} />
+                  <span>تفعيل الظهور على شاشة القفل</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1182,6 +1273,41 @@ export default function NotificationCenterView({
               );
             })
           )}
+        </div>
+      )}
+      {/* Permission Explanation Modal Window */}
+      {permModal && (
+        <div className="apk-update-overlay" onClick={() => setPermModal(null)}>
+          <div className="perm-guide-modal" onClick={(e) => e.stopPropagation()} dir="rtl">
+            <div className="perm-guide-head">
+              <div className="perm-guide-icon">
+                <ShieldCheck size={24} />
+              </div>
+              <button type="button" className="perm-guide-close" onClick={() => setPermModal(null)} aria-label="إغلاق">
+                <X size={18} />
+              </button>
+            </div>
+            <h3>{permModal.title}</h3>
+            <p className="perm-guide-reason">{permModal.reason}</p>
+            <div className="perm-guide-list">
+              {(permModal.items || []).map((item) => (
+                <div key={item.id} className="perm-guide-item">
+                  <span>{item.label}</span>
+                  <button
+                    type="button"
+                    className="apk-update-primary-btn"
+                    style={{ width: 'auto', padding: '0.48rem 0.9rem', fontSize: '0.82rem' }}
+                    onClick={() => item.onFix?.()}
+                  >
+                    {item.btn}
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button type="button" className="setting-secondary-btn" onClick={() => setPermModal(null)}>
+              حسناً، تم الفهم
+            </button>
+          </div>
         </div>
       )}
     </div>

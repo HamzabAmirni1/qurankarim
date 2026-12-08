@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Settings,
   Bell,
@@ -9,12 +9,19 @@ import {
   RotateCcw,
   Trash2,
   Download,
+  ShieldCheck,
+  X,
 } from 'lucide-react';
-import { openExternalUrl } from '../mobile';
+import { openExternalUrl, isNativePlatform } from '../mobile';
 import { DeveloperBroadcastPanel } from './UpdateAndBroadcastModal';
 import RiwayatSettingsSection from './RiwayatSettingsSection';
 import MushafFontsSection from './MushafFontsSection';
 import { formatArabicDate, formatArabicTime } from '../utils/dateLocale';
+import {
+  checkNotificationPermissions,
+  requestNotificationPermissions,
+  requestExactAlarmPermission,
+} from '../notifications/notificationEngine';
 
 const PRAYER_METHODS = [
   { id: 3, name: 'رابطة العالم الإسلامي (المغرب وأغلب الدول)' },
@@ -56,6 +63,46 @@ export default function SettingsView({
   user,
   notify,
 }) {
+  const [settingsPermModal, setSettingsPermModal] = useState(null);
+
+  const handleToggleSettingsNotifications = async () => {
+    const enabling = !notificationsEnabled;
+    setNotificationsEnabled(enabling);
+    if (enabling && isNativePlatform()) {
+      const res = await checkNotificationPermissions();
+      if (res.display !== 'granted' || res.exactAlarm !== 'granted') {
+        setSettingsPermModal({
+          title: 'صلاحيات مطلوبة لتفعيل الإشعارات',
+          reason: 'لتشغيل تنبيهات الصلاة والأذكار والأذان في أوقاتها الدقيقة بدون تأخير، يجب تفعيل الصلاحيات التالية:',
+          items: [
+            ...(res.display !== 'granted'
+              ? [{
+                  id: 'notif',
+                  label: 'السماح بالإشعارات (Notifications)',
+                  btn: 'تفعيل الآن',
+                  onFix: async () => {
+                    await requestNotificationPermissions();
+                    const next = await checkNotificationPermissions();
+                    if (next.display === 'granted' && next.exactAlarm === 'granted') {
+                      setSettingsPermModal(null);
+                    }
+                  },
+                }]
+              : []),
+            ...(res.exactAlarm !== 'granted'
+              ? [{
+                  id: 'exact',
+                  label: 'السماح بالمنبهات الدقيقة (Exact Alarms)',
+                  btn: 'فتح التفعيل',
+                  onFix: () => requestExactAlarmPermission(),
+                }]
+              : []),
+          ],
+        });
+      }
+    }
+  };
+
   return (
     <div className="section-page">
       <div className="card section-hero-mini">
@@ -190,7 +237,7 @@ export default function SettingsView({
               <button
                 type="button"
                 className={`setting-action-pill ${notificationsEnabled ? 'active' : ''}`}
-                onClick={() => setNotificationsEnabled(!notificationsEnabled)}
+                onClick={handleToggleSettingsNotifications}
               >
                 {notificationsEnabled ? 'مفعّل ✓' : 'معطّل'}
               </button>
@@ -254,6 +301,41 @@ export default function SettingsView({
 
         <DeveloperBroadcastPanel user={user} notify={notify} />
       </div>
+
+      {settingsPermModal && (
+        <div className="apk-update-overlay" onClick={() => setSettingsPermModal(null)}>
+          <div className="perm-guide-modal" onClick={(e) => e.stopPropagation()} dir="rtl">
+            <div className="perm-guide-head">
+              <div className="perm-guide-icon">
+                <ShieldCheck size={24} />
+              </div>
+              <button type="button" className="perm-guide-close" onClick={() => setSettingsPermModal(null)} aria-label="إغلاق">
+                <X size={18} />
+              </button>
+            </div>
+            <h3>{settingsPermModal.title}</h3>
+            <p className="perm-guide-reason">{settingsPermModal.reason}</p>
+            <div className="perm-guide-list">
+              {(settingsPermModal.items || []).map((item) => (
+                <div key={item.id} className="perm-guide-item">
+                  <span>{item.label}</span>
+                  <button
+                    type="button"
+                    className="apk-update-primary-btn"
+                    style={{ width: 'auto', padding: '0.48rem 0.9rem', fontSize: '0.82rem' }}
+                    onClick={() => item.onFix?.()}
+                  >
+                    {item.btn}
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button type="button" className="setting-secondary-btn" onClick={() => setSettingsPermModal(null)}>
+              حسناً
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

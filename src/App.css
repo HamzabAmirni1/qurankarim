@@ -512,7 +512,7 @@ select:focus, input:focus {
 }
 
 .home-hero-ayah {
-  font-family: 'Scheherazade New', serif;
+  font-family: var(--quran-reading-font, 'Amiri Quran', serif);
   font-size: 1.4rem;
   opacity: 0.95;
   margin-bottom: 1.1rem;
@@ -1140,7 +1140,7 @@ select:focus, input:focus {
 }
 
 .search-result-ayah {
-  font-family: 'Amiri Quran', serif;
+  font-family: var(--quran-reading-font, 'Amiri Quran', serif);
   font-size: 1.25rem;
   line-height: 2;
   color: var(--text-main);
@@ -1176,7 +1176,7 @@ select:focus, input:focus {
 }
 
 .original-ayah-large {
-  font-family: 'Amiri Quran', serif;
+  font-family: var(--quran-reading-font, 'Amiri Quran', serif);
   font-size: 1.55rem;
   line-height: 2.1;
   padding: 1.1rem;
@@ -2028,6 +2028,7 @@ select:focus, input:focus {
   height: 1.75em;
   border: 1.5px solid var(--primary);
   border-radius: 50%;
+  font-family: 'Cairo', system-ui, sans-serif;
   font-size: 0.56em;
   font-weight: 800;
   margin: 0 0.3rem;
@@ -2058,7 +2059,7 @@ select:focus, input:focus {
 }
 
 .ts-ayah-text {
-  font-family: 'Amiri Quran', serif;
+  font-family: var(--quran-reading-font, 'Amiri Quran', serif);
   font-size: 1.35rem;
   line-height: 2;
 }
@@ -2824,7 +2825,7 @@ body[data-theme='dark'] .bookmark-jump-pill {
 }
 
 .home-verse-arabic {
-  font-family: 'Amiri Quran', serif;
+  font-family: var(--quran-reading-font, 'Amiri Quran', serif);
   font-size: 1.35rem;
   line-height: 2.1;
   color: var(--text-main);
@@ -4403,7 +4404,7 @@ body[data-theme='dark'] .bookmark-jump-pill {
 }
 
 .launch-splash-bismillah {
-  font-family: 'Amiri Quran', 'Scheherazade New', serif;
+  font-family: var(--quran-reading-font, 'Amiri Quran', serif);
   font-size: clamp(1.22rem, 4.8vw, 1.55rem);
   color: #f6d97e;
   line-height: 1.7;
@@ -5285,7 +5286,7 @@ body[data-theme='dark'] .bookmark-jump-pill {
   border-inline-start: 3.5px solid #c89b3c;
   border-radius: 0.72rem;
   padding: 0.62rem 0.85rem;
-  font-family: 'Amiri Quran', 'Amiri', serif;
+  font-family: var(--quran-reading-font, 'Amiri Quran', serif);
   font-size: 1.02rem;
   line-height: 1.85;
   color: var(--text-main);
@@ -5803,4 +5804,82 @@ body[data-theme='dark'] .bookmark-jump-pill {
   font-size: 0.72rem;
   color: #fde68a;
   opacity: 0.9;
+}
+
+/* Permission Guidance Modal */
+.perm-guide-modal {
+  width: 100%;
+  max-width: 410px;
+  border-radius: 1.4rem;
+  padding: 1.25rem;
+  background: var(--bg-card);
+  color: var(--text-main);
+  border: 1.5px solid rgba(4, 120, 87, 0.35);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.perm-guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.perm-guide-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 0.95rem;
+  background: rgba(4, 120, 87, 0.14);
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.perm-guide-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 0.7rem;
+  border: 1px solid var(--border-color);
+  background: var(--input-bg);
+  color: var(--text-main);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.perm-guide-modal h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--primary);
+}
+
+.perm-guide-reason {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.65;
+  color: var(--text-muted);
+}
+
+.perm-guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.perm-guide-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.9rem;
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  font-size: 0.82rem;
+  font-weight: 700;
 }

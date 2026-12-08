@@ -1,3 +1,27 @@
+@font-face {
+  font-family: 'KFGQPC Warsh';
+  src: url('./assets/fonts/kfgqpc/warsh.10.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'KFGQPC Hafs';
+  src: url('./assets/fonts/kfgqpc/hafs.18.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'KFGQPC Qaloon';
+  src: url('./assets/fonts/kfgqpc/qaloon.10.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* Clear default styles to avoid conflicts */
 * {
   box-sizing: border-box;

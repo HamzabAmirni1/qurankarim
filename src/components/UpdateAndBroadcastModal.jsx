@@ -69,7 +69,8 @@ export function UpdateAndBroadcastOverlay({
   onDismissAnnouncement,
   onNavigate,
 }) {
-  const hasNativeUpdater = typeof window !== 'undefined' && Boolean(window.QuranApkUpdater);
+  const isPlayStoreBuild = typeof window !== 'undefined' && Boolean(window.QuranBuildInfo?.isPlayStore?.());
+  const hasNativeUpdater = typeof window !== 'undefined' && Boolean(window.QuranApkUpdater) && !isPlayStoreBuild;
 
   const [dlState, setDlState] = useState(() => {
     const initial = {
@@ -154,6 +155,10 @@ export function UpdateAndBroadcastOverlay({
 
   const handleStartOrResume = () => {
     if (!updateInfo) return;
+    if (isPlayStoreBuild) {
+      openExternalUrl('https://play.google.com/store/apps/details?id=com.hamzaamirni.qurankarim');
+      return;
+    }
     const url = updateInfo.apkDownloadUrl || DIRECT_APK_DOWNLOAD_URL;
     if (!hasNativeUpdater) {
       openExternalUrl(url);
@@ -294,15 +299,24 @@ export function UpdateAndBroadcastOverlay({
                         ? dlState.message
                         : 'جارٍ تحميل التحديث، المرجو الانتظار'}
                     </strong>
-                    {(dlState.percent > 0 || isDownloading) && (
+                    {(dlState.totalBytes > 0 && dlState.percent >= 0) ? (
                       <span className="apk-pct-badge">{dlState.percent}%</span>
+                    ) : (
+                      isDownloading && <span className="apk-pct-badge">جارٍ التحميل...</span>
                     )}
                   </div>
 
                   <div className="apk-progress-track">
                     <div
                       className={`apk-progress-fill ${isDownloading ? 'animated' : ''}`}
-                      style={{ width: `${Math.max(4, dlState.percent)}%` }}
+                      style={{
+                        width:
+                          dlState.totalBytes > 0 && dlState.percent >= 0
+                            ? `${Math.max(4, dlState.percent)}%`
+                            : isDownloading
+                            ? '62%'
+                            : '15%',
+                      }}
                     />
                   </div>
 
@@ -314,7 +328,7 @@ export function UpdateAndBroadcastOverlay({
                     {dlState.speedBps > 0 && isDownloading && (
                       <span>
                         {formatSpeed(dlState.speedBps)}
-                        {dlState.etaSeconds >= 0 ? ` • متبقي ${formatEta(dlState.etaSeconds)}` : ''}
+                        {dlState.totalBytes > 0 && dlState.etaSeconds >= 0 ? ` • متبقي ${formatEta(dlState.etaSeconds)}` : ''}
                       </span>
                     )}
                   </div>
@@ -346,10 +360,18 @@ export function UpdateAndBroadcastOverlay({
                         ? 'إعادة محاولة التثبيت'
                         : isError
                         ? dlState.bytesDownloaded > 0
-                          ? `استكمال التحميل (${dlState.percent}%)`
+                          ? `استكمال التحميل (${
+                              dlState.totalBytes > 0 && dlState.percent >= 0
+                                ? `${dlState.percent}%`
+                                : formatBytesSize(dlState.bytesDownloaded)
+                            })`
                           : 'إعادة المحاولة'
                         : isPaused
-                        ? `استكمال التحميل (${dlState.percent}%)`
+                        ? `استكمال التحميل (${
+                            dlState.totalBytes > 0 && dlState.percent >= 0
+                              ? `${dlState.percent}%`
+                              : formatBytesSize(dlState.bytesDownloaded)
+                          })`
                         : 'تحديث الآن'}
                     </span>
                   </button>

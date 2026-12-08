@@ -37,6 +37,8 @@ public class ApkUpdater {
     private static final AtomicBoolean IS_DOWNLOADING = new AtomicBoolean(false);
     private static WeakReference<UpdateEventListener> listenerRef = new WeakReference<>(null);
 
+    private static volatile HttpURLConnection activeConn = null;
+
     public static void setEventListener(UpdateEventListener listener) {
         listenerRef = new WeakReference<>(listener);
     }
@@ -54,11 +56,12 @@ public class ApkUpdater {
             obj.put("status", status);
             obj.put("versionCode", versionCode);
             obj.put("bytesDownloaded", downloaded);
-            obj.put("totalBytes", total);
-            int pct = total > 0 ? (int) Math.min(100L, (downloaded * 100L) / total) : 0;
+            long safeTotal = total > 0 ? Math.max(downloaded, total) : 0L;
+            obj.put("totalBytes", safeTotal);
+            int pct = safeTotal > 0 ? (int) Math.min(100L, (downloaded * 100L) / safeTotal) : -1;
             obj.put("percent", pct);
             obj.put("speedBps", Math.round(speedBps));
-            obj.put("etaSeconds", etaSec);
+            obj.put("etaSeconds", safeTotal > 0 ? etaSec : -1L);
             obj.put("message", message != null ? message : "");
             emit(obj);
         } catch (Exception ignored) {}
@@ -218,6 +221,39 @@ public class ApkUpdater {
         PAUSE_REQUESTED.set(true);
     }
 
+    private static HttpURLConnection openHttpsWithRange(String startUrl, long existingBytes) throws Exception {
+        String currentUrl = startUrl;
+        for (int hops = 0; hops < 5; hops++) {
+            if (!currentUrl.startsWith("https://")) {
+                throw new SecurityException("Only HTTPS URLs are allowed");
+            }
+            URL url = new URL(currentUrl);
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(20000);
+            conn.setRequestProperty("Accept-Encoding", "identity");
+            if (existingBytes > 0) {
+                conn.setRequestProperty("Range", "bytes=" + existingBytes + "-");
+            }
+            conn.connect();
+            int code = conn.getResponseCode();
+            if (code == HttpURLConnection.HTTP_MOVED_PERM
+                    || code == HttpURLConnection.HTTP_MOVED_TEMP
+                    || code == HttpURLConnection.HTTP_SEE_OTHER
+                    || code == 307
+                    || code == 308) {
+                String loc = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (loc == null || loc.isEmpty()) break;
+                currentUrl = new URL(url, loc).toString();
+                continue;
+            }
+            return conn;
+        }
+        throw new Exception("Too many redirects");
+    }
+
     public static String getCachedDownloadStatusJson(Context ctx, int versionCode, long expectedSize, String expectedSha256, String expectedCertSha256) {
         try {
             JSONObject obj = new JSONObject();
@@ -232,11 +268,11 @@ public class ApkUpdater {
             }
             if (partFile.exists() && partFile.length() > 0) {
                 long len = partFile.length();
-                long tot = Math.max(len, expectedSize);
+                long tot = expectedSize > 0 ? Math.max(len, expectedSize) : 0L;
                 obj.put("status", IS_DOWNLOADING.get() ? "downloading" : "paused");
                 obj.put("bytesDownloaded", len);
                 obj.put("totalBytes", tot);
-                obj.put("percent", tot > 0 ? (int) Math.min(99L, (len * 100L) / tot) : 0);
+                obj.put("percent", tot > 0 ? (int) Math.min(99L, (len * 100L) / tot) : -1);
                 return obj.toString();
             }
             obj.put("status", "idle");
@@ -250,9 +286,10 @@ public class ApkUpdater {
     }
 
     public static void startDownload(final Context ctx, final String configJson) {
-        if (IS_DOWNLOADING.get()) return;
+        if (IS_DOWNLOADING.get() && !PAUSE_REQUESTED.get()) return;
         PAUSE_REQUESTED.set(false);
         EXECUTOR.execute(() -> {
+            PAUSE_REQUESTED.set(false);
             IS_DOWNLOADING.set(true);
             HttpURLConnection conn = null;
             try {
@@ -295,27 +332,30 @@ public class ApkUpdater {
                 File partFile = getPartApkFile(ctx, versionCode);
                 long existingBytes = partFile.exists() ? partFile.length() : 0L;
 
-                URL url = new URL(urlStr);
-                conn = (HttpURLConnection) url.openConnection();
-                conn.setInstanceFollowRedirects(true);
-                conn.setConnectTimeout(15000);
-                conn.setReadTimeout(20000);
-                if (existingBytes > 0) {
-                    conn.setRequestProperty("Range", "bytes=" + existingBytes + "-");
-                }
-                conn.connect();
+                conn = openHttpsWithRange(urlStr, existingBytes);
+                activeConn = conn;
 
                 int code = conn.getResponseCode();
                 boolean append = false;
-                long totalBytes = expectedSize;
+                long totalBytes = expectedSize > 0 ? expectedSize : 0L;
 
                 if (code == HttpURLConnection.HTTP_PARTIAL) {
                     append = true;
+                    long parsedRangeTotal = 0L;
                     String contentRange = conn.getHeaderField("Content-Range");
                     if (contentRange != null && contentRange.contains("/")) {
                         try {
-                            totalBytes = Long.parseLong(contentRange.substring(contentRange.indexOf('/') + 1).trim());
+                            String afterSlash = contentRange.substring(contentRange.indexOf('/') + 1).trim();
+                            if (!"*".equals(afterSlash)) {
+                                parsedRangeTotal = Long.parseLong(afterSlash);
+                            }
                         } catch (Exception ignored) {}
+                    }
+                    if (parsedRangeTotal > 0) {
+                        totalBytes = parsedRangeTotal;
+                    } else {
+                        long rem = conn.getContentLengthLong();
+                        if (rem > 0) totalBytes = existingBytes + rem;
                     }
                 } else if (code == HttpURLConnection.HTTP_OK) {
                     append = false;
@@ -326,12 +366,12 @@ public class ApkUpdater {
                     // Range already satisfied completely
                     totalBytes = existingBytes;
                 } else {
-                    emitStatus("error", versionCode, existingBytes, Math.max(existingBytes, totalBytes), 0, -1, "تعذر الاتصال بخادم التحديثات (HTTP " + code + ")");
+                    emitStatus("error", versionCode, existingBytes, totalBytes, 0, -1, "تعذر الاتصال بخادم التحديثات (HTTP " + code + ")");
                     return;
                 }
 
                 if (code != 416) {
-                    emitStatus("downloading", versionCode, existingBytes, Math.max(existingBytes, totalBytes), 0, -1, "جارٍ تحميل التحديث، المرجو الانتظار");
+                    emitStatus("downloading", versionCode, existingBytes, totalBytes, 0, -1, "جارٍ تحميل التحديث، المرجو الانتظار");
                     long startTime = System.currentTimeMillis();
                     long sessionDownloaded = 0L;
                     long lastEmitMs = startTime;
@@ -343,29 +383,36 @@ public class ApkUpdater {
                         while ((n = in.read(buf)) != -1) {
                             if (PAUSE_REQUESTED.get()) {
                                 fos.flush();
-                                emitStatus("paused", versionCode, existingBytes, Math.max(existingBytes, totalBytes), 0, -1, "تم إيقاف التحميل مؤقتاً مع حفظ التقدم.");
+                                emitStatus("paused", versionCode, existingBytes, totalBytes, 0, -1, "تم إيقاف التحميل مؤقتاً مع حفظ التقدم.");
                                 return;
                             }
                             fos.write(buf, 0, n);
                             existingBytes += n;
                             sessionDownloaded += n;
+                            if (totalBytes > 0 && existingBytes > totalBytes) {
+                                totalBytes = existingBytes;
+                            }
 
                             long now = System.currentTimeMillis();
                             if (now - lastEmitMs >= 260L) {
                                 double elapsedSec = Math.max(0.25, (now - startTime) / 1000.0);
                                 double speed = sessionDownloaded / elapsedSec;
-                                long remainingBytes = Math.max(0L, totalBytes - existingBytes);
-                                long eta = speed > 100 ? Math.round(remainingBytes / speed) : -1;
-                                emitStatus("downloading", versionCode, existingBytes, Math.max(existingBytes, totalBytes), speed, eta, "جارٍ تحميل التحديث، المرجو الانتظار");
+                                long remainingBytes = totalBytes > 0 ? Math.max(0L, totalBytes - existingBytes) : -1L;
+                                long eta = (remainingBytes >= 0 && speed > 100) ? Math.round(remainingBytes / speed) : -1L;
+                                emitStatus("downloading", versionCode, existingBytes, totalBytes, speed, eta, "جارٍ تحميل التحديث، المرجو الانتظار");
                                 lastEmitMs = now;
                             }
                         }
                         fos.flush();
+                        if (PAUSE_REQUESTED.get()) {
+                            emitStatus("paused", versionCode, existingBytes, totalBytes, 0, -1, "تم إيقاف التحميل مؤقتاً مع حفظ التقدم.");
+                            return;
+                        }
                     }
                 }
 
                 // 3. Verify integrity & signing certificate
-                emitStatus("verifying", versionCode, existingBytes, existingBytes, 0, 0, "نعمل على التحقق من سلامة الملف وتوقيعه...");
+                emitStatus("verifying", versionCode, existingBytes, totalBytes > 0 ? totalBytes : existingBytes, 0, 0, "نعمل على التحقق من سلامة الملف وتوقيعه...");
                 if (expectedSize > 0 && partFile.length() != expectedSize) {
                     emitStatus("error", versionCode, partFile.length(), expectedSize, 0, -1, "حجم الملف المحمّل غير مكتمل — أعد المحاولة.");
                     return;
@@ -389,13 +436,17 @@ public class ApkUpdater {
                 try {
                     JSONObject cfg = new JSONObject(configJson);
                     int vc = cfg.optInt("versionCode", 0);
+                    long exp = cfg.optLong("fileSizeBytes", 0L);
                     p = getPartApkFile(ctx, vc);
                     if (p.exists()) saved = p.length();
-                    emitStatus("error", vc, saved, Math.max(saved, cfg.optLong("fileSizeBytes", 0L)), 0, -1, "تعذر الاتصال بالإنترنت، حاول مرة أخرى");
+                    emitStatus("error", vc, saved, exp > 0 ? Math.max(saved, exp) : 0L, 0, -1, "تعذر الاتصال بالإنترنت، حاول مرة أخرى");
                 } catch (Exception ignored) {
                     emitStatus("error", 0, 0, 0, 0, -1, "تعذر الاتصال بالإنترنت، حاول مرة أخرى");
                 }
             } finally {
+                if (activeConn != null) {
+                    activeConn = null;
+                }
                 if (conn != null) conn.disconnect();
                 IS_DOWNLOADING.set(false);
             }

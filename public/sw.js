@@ -1,4 +1,4 @@
-const CACHE_NAME = 'quran-cache-v2';
+const CACHE_NAME = 'quran-cache-v4';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

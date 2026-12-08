@@ -9,12 +9,12 @@ export const QURAN_FONTS = [
     name: 'خط مصحف ورش الرسمي (المغرب)',
     nameEn: 'KFGQPC Warsh Mushaf Font',
     desc: 'الخط المغربي الرسمي لمصحف ورش من مجمع الملك فهد — يعرض النقطة والتقليل وعلامات الضبط المغربي بدقة',
-    bundledOffline: false,
+    bundledOffline: true,
     downloadUrl: 'https://cdn.jsdelivr.net/gh/thetruetruth/quran-data-kfgqpc@main/warsh/font/warsh.10.woff2',
     expectedBytes: 90700,
     expectedSha256: 'd6e21b46de4bc42dae9218749830cb4cb54ff815e67c66002001219a175b71d7',
     compatibleRiwayat: ['warsh'],
-    badge: 'موصى به لورش ⭐',
+    badge: 'مدمج أوفلاين • موصى به لورش ⭐',
   },
   {
     id: "'KFGQPC Hafs', 'Amiri Quran', serif",
@@ -22,12 +22,12 @@ export const QURAN_FONTS = [
     name: 'خط مجمع الملك فهد (حفص العثماني)',
     nameEn: 'KFGQPC Hafs Uthmani v18',
     desc: 'خط مصحف المدينة المنورة الرسمي برواية حفص مع كامل علامات الوقف والمدود والضبط العثماني',
-    bundledOffline: false,
+    bundledOffline: true,
     downloadUrl: 'https://cdn.jsdelivr.net/gh/thetruetruth/quran-data-kfgqpc@main/hafs/font/hafs.18.woff2',
     expectedBytes: 87760,
     expectedSha256: '8c00e7a7d5f773bcfb1642fdcfba505dbd81975fef39f14718827a32d075020c',
     compatibleRiwayat: ['hafs'],
-    badge: 'مصحف المدينة',
+    badge: 'مدمج أوفلاين • مصحف المدينة',
   },
   {
     id: "'KFGQPC Qaloon', 'Amiri Quran', serif",
@@ -35,12 +35,12 @@ export const QURAN_FONTS = [
     name: 'خط مصحف قالون الرسمي (مجمع الملك فهد)',
     nameEn: 'KFGQPC Qaloon Mushaf Font',
     desc: 'الخط الرسمي المعتمد لمصحف قالون عن نافع بعلامات الضبط والوقف الخاصة بالرواية',
-    bundledOffline: false,
+    bundledOffline: true,
     downloadUrl: 'https://cdn.jsdelivr.net/gh/thetruetruth/quran-data-kfgqpc@main/qaloon/font/qaloon.10.woff2',
     expectedBytes: 91112,
     expectedSha256: '7be998fcf0632c454a70be0d6efbc02c38fa9b12fec629b8b1509364004505bb',
     compatibleRiwayat: ['qalun'],
-    badge: 'مخصص لقالون',
+    badge: 'مدمج أوفلاين • مخصص لقالون',
   },
   {
     id: "'Amiri Quran', serif",
@@ -85,7 +85,12 @@ export const QURAN_FONTS = [
 ];
 
 export function getFontById(fontId) {
-  return QURAN_FONTS.find((f) => f.id === fontId) || QURAN_FONTS[3]; // default bundled Amiri Quran
+  return QURAN_FONTS.find((f) => f.id === fontId) || QURAN_FONTS[0];
+}
+
+export function getRecommendedFontForRiwaya(riwayaId) {
+  const compatible = QURAN_FONTS.find((f) => Array.isArray(f.compatibleRiwayat) && f.compatibleRiwayat.includes(riwayaId));
+  return compatible || QURAN_FONTS[3];
 }
 
 export function isFontCompatibleWithRiwaya(fontObj, riwayaId) {

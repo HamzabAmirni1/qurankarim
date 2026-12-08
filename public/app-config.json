@@ -7,8 +7,8 @@
   "forceUpdate": false,
   "releaseDate": "2026-12-08",
   "apkDownloadUrl": "https://qurankarimapp.netlify.app/QuranKarim.apk",
-  "apkSizeBytes": 12556786,
-  "sha256": "f9b4147ec6748288422f12d77f13d4b9aff9ec34329a2c71f68c134094d2e9aa",
+  "apkSizeBytes": 14343373,
+  "sha256": "43b806b2d51a8e893d1710823e2acadc813f621a5c1810a0464c804b5f290cef",
   "signingCertSha256": "7df8ef84e0ae3aeca98fe09356b683224ede021faf452590dc9a0d97380aac75",
   "releaseNotes": "إضافة روايات القرآن الكريم (ورش عن نافع للمغرب، حفص عن عاصم، قالون عن نافع) مع خطوط المصحف الأصلية من مجمع الملك فهد وتحميل أوفلاين متقطع/مستأنف، ونظام التحديث الذكي عبر HTTPS مع التحقق بـ SHA-256 وتوقيع v1/v2/v3.",
   "broadcast": {

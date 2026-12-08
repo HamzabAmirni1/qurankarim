@@ -13,10 +13,11 @@ import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.PowerManager;
 
 public class AdhanService extends Service {
 
-    public static final String CHANNEL_ID = "qk_adhan_alarm_v1";
+    public static final String CHANNEL_ID = "qk_adhan_alarm_v2";
     public static final int NOTIFICATION_ID = 7741;
 
     public static final String ACTION_START_ADHAN = "com.hamzaamirni.qurankarim.ACTION_START_ADHAN";
@@ -31,6 +32,7 @@ public class AdhanService extends Service {
 
     private MediaPlayer mediaPlayer;
     private AudioManager audioManager;
+    private PowerManager.WakeLock screenWakeLock;
 
     @Override
     public void onCreate() {
@@ -46,9 +48,11 @@ public class AdhanService extends Service {
                 "تنبيه وصوت الأذان",
                 NotificationManager.IMPORTANCE_HIGH
             );
-            ch.setDescription("تنبيه فوري بصوت الأذان مع زر إيقاف مباشر");
+            ch.setDescription("تنبيه فوري بصوت الأذان مع إظهار الواجهة حتى على شاشة القفل");
             ch.setSound(null, null); // Sound is played via MediaPlayer so Stop Adhan halts it instantly
             ch.enableVibration(true);
+            ch.enableLights(true);
+            ch.setBypassDnd(true);
             ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) nm.createNotificationChannel(ch);
@@ -68,11 +72,31 @@ public class AdhanService extends Service {
         String prayerTime = intent != null ? intent.getStringExtra("prayerTime") : "";
         String city = intent != null ? intent.getStringExtra("city") : "";
 
+        wakeUpDisplayForAdhan();
         startForegroundAdhanNotification(prayerName, prayerTime, city);
         startMediaPlayer();
         launchAlertActivity(prayerName, prayerTime, city);
 
         return START_NOT_STICKY;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void wakeUpDisplayForAdhan() {
+        try {
+            if (screenWakeLock != null && screenWakeLock.isHeld()) {
+                screenWakeLock.release();
+            }
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                screenWakeLock = pm.newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                        | PowerManager.ACQUIRE_CAUSES_WAKEUP
+                        | PowerManager.ON_AFTER_RELEASE,
+                    "QuranKarim::AdhanScreenWakeLock"
+                );
+                screenWakeLock.acquire(35_000L);
+            }
+        } catch (Exception ignored) {}
     }
 
     private void startForegroundAdhanNotification(String prayerName, String prayerTime, String city) {
@@ -110,11 +134,13 @@ public class AdhanService extends Service {
             stopPi
         ).build();
 
+        @SuppressWarnings("deprecation")
         Notification notif = builder
             .setSmallIcon(R.drawable.ic_stat_quran)
             .setContentTitle("🕌 حان الآن وقت " + prayerName)
             .setContentText(sub.isEmpty() ? "اضغط لإيقاف الأذان" : sub)
             .setCategory(Notification.CATEGORY_ALARM)
+            .setPriority(Notification.PRIORITY_MAX)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setContentIntent(fullScreenPi)
@@ -185,6 +211,12 @@ public class AdhanService extends Service {
                 mediaPlayer.release();
             } catch (Exception ignored) {}
             mediaPlayer = null;
+        }
+        if (screenWakeLock != null) {
+            try {
+                if (screenWakeLock.isHeld()) screenWakeLock.release();
+            } catch (Exception ignored) {}
+            screenWakeLock = null;
         }
         sIsPlaying = false;
     }

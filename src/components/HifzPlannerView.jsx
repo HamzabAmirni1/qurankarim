@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { GraduationCap, CheckCircle2, RotateCcw, Plus, Trash2, BookOpen, Eye, Volume2, ChevronDown } from 'lucide-react';
 import SurahPickerModal from './SurahPickerModal';
 import ImeInput from './ImeInput';
+import { getSurahForRiwaya } from '../services/riwayatService';
 
-export default function HifzPlannerView({ surahs, onOpenSurah, onPlayAyah, notify }) {
+export default function HifzPlannerView({ surahs, riwayaId = 'warsh', onOpenSurah, onPlayAyah, notify }) {
   const [plans, setPlans] = useState(() =>
     JSON.parse(localStorage.getItem('hifz_plans') || '[]')
   );
@@ -89,19 +90,34 @@ export default function HifzPlannerView({ surahs, onOpenSurah, onPlayAyah, notif
 
   useEffect(() => {
     if (!trainingMode || !activePlan) return;
-    fetch('./data/quran.json')
-      .then((r) => r.json())
-      .then((json) => {
-        const s = json?.data?.surahs?.find((item) => item.number === activePlan.surahId);
-        if (s?.ayahs) {
-          setTrainingSurahAyahs(s.ayahs);
+    let active = true;
+    getSurahForRiwaya(riwayaId, activePlan.surahId)
+      .then((res) => {
+        if (active && res?.surahData?.ayahs) {
+          setTrainingSurahAyahs(res.surahData.ayahs);
           setTrainingAyahNum(activePlan.fromAyah);
           setRevealed(false);
           setUserGuess('');
         }
       })
-      .catch(() => {});
-  }, [trainingMode, activePlan]);
+      .catch(() => {
+        fetch('./data/quran.json')
+          .then((r) => r.json())
+          .then((json) => {
+            const s = json?.data?.surahs?.find((item) => item.number === activePlan.surahId);
+            if (active && s?.ayahs) {
+              setTrainingSurahAyahs(s.ayahs);
+              setTrainingAyahNum(activePlan.fromAyah);
+              setRevealed(false);
+              setUserGuess('');
+            }
+          })
+          .catch(() => {});
+      });
+    return () => {
+      active = false;
+    };
+  }, [trainingMode, activePlan, riwayaId]);
 
   const currentTrainingAyah = trainingSurahAyahs.find((a) => a.numberInSurah === trainingAyahNum);
   const words = currentTrainingAyah ? currentTrainingAyah.text.split(' ') : [];
