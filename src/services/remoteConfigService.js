@@ -9,8 +9,8 @@ import {
   loadNotificationPrefs,
 } from '../notifications/notificationEngine';
 
-export const CURRENT_APK_VERSION_CODE = 9;
-export const CURRENT_APK_VERSION_NAME = '4.0';
+export const CURRENT_APK_VERSION_CODE = 11;
+export const CURRENT_APK_VERSION_NAME = '4.1';
 export const EXPECTED_SIGNING_CERT_SHA256 = '7df8ef84e0ae3aeca98fe09356b683224ede021faf452590dc9a0d97380aac75';
 export const ADMIN_EMAIL = 'hamzaamirni451@gmail.com';
 export const DEFAULT_APPS_UPDATE_URL = 'https://hamzaamirni.netlify.app/#apps';
@@ -22,7 +22,7 @@ const NOTIFIED_VERSION_KEY = 'quran_notified_update_ver_v1';
 
 // In-memory dismissed versions for the current app launch only (resets on next app launch)
 const dismissedUpdateVersionsThisSession = new Set();
-let cachedEffectiveVersionCode = null;
+let cachedEffectiveVersionInfo = null;
 
 export function dismissUpdateForSession(versionCode) {
   if (versionCode !== undefined && versionCode !== null) {
@@ -34,9 +34,26 @@ export function isUpdateDismissedForSession(versionCode) {
   return dismissedUpdateVersionsThisSession.has(Number(versionCode));
 }
 
-export async function getEffectiveApkVersionCode() {
-  if (cachedEffectiveVersionCode !== null) return cachedEffectiveVersionCode;
+export function compareVersionNames(a, b) {
+  const cleanA = String(a || '').replace(/[^0-9.]/g, '');
+  const cleanB = String(b || '').replace(/[^0-9.]/g, '');
+  if (!cleanA || !cleanB) return 0;
+  const pa = cleanA.split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = cleanB.split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i += 1) {
+    const va = pa[i] || 0;
+    const vb = pb[i] || 0;
+    if (va > vb) return 1;
+    if (va < vb) return -1;
+  }
+  return 0;
+}
+
+export async function getEffectiveApkVersionInfo() {
+  if (cachedEffectiveVersionInfo !== null) return cachedEffectiveVersionInfo;
   let code = CURRENT_APK_VERSION_CODE;
+  let name = CURRENT_APK_VERSION_NAME;
   if (Capacitor.isNativePlatform()) {
     try {
       const info = await CapApp.getInfo();
@@ -44,12 +61,20 @@ export async function getEffectiveApkVersionCode() {
       if (Number.isFinite(nativeBuild) && nativeBuild > code) {
         code = nativeBuild;
       }
+      if (info?.version && compareVersionNames(info.version, name) > 0) {
+        name = String(info.version).trim();
+      }
     } catch {
       // ignore if App.getInfo unavailable
     }
   }
-  cachedEffectiveVersionCode = code;
-  return code;
+  cachedEffectiveVersionInfo = { code, name };
+  return cachedEffectiveVersionInfo;
+}
+
+export async function getEffectiveApkVersionCode() {
+  const info = await getEffectiveApkVersionInfo();
+  return info.code;
 }
 
 export function getOrCreateClientId() {
@@ -322,8 +347,18 @@ export async function checkRemoteUpdatesAndBroadcasts({ user = null } = {}) {
   const seenIds = getStoredIdList(SEEN_BROADCASTS_KEY);
   const userEmail = user?.email ? user.email.trim().toLowerCase() : '';
   const clientId = getOrCreateClientId();
-  const effectiveVersionCode = await getEffectiveApkVersionCode();
+  const { code: effectiveVersionCode, name: effectiveVersionName } = await getEffectiveApkVersionInfo();
   const isNative = Capacitor.isNativePlatform();
+
+  const isStrictlyNewerRelease = (remoteCode, remoteName) => {
+    const rCode = Number(remoteCode || 0);
+    if (!Number.isFinite(rCode) || rCode <= effectiveVersionCode) return false;
+    const cleanRemote = String(remoteName || '').trim();
+    if (cleanRemote && /[0-9]/.test(cleanRemote)) {
+      return compareVersionNames(cleanRemote, effectiveVersionName) > 0;
+    }
+    return true;
+  };
 
   // 1. Check Supabase `app_broadcasts` table (supports global + targeted user notifications)
   try {
@@ -341,7 +376,7 @@ export async function checkRemoteUpdatesAndBroadcasts({ user = null } = {}) {
         if (
           isNative &&
           row.kind === 'update' &&
-          Number(row.version_code || 0) > effectiveVersionCode &&
+          isStrictlyNewerRelease(row.version_code, row.version_name) &&
           !updateInfo
         ) {
           const minSupported = Number(row.min_supported_version || 1);
@@ -350,7 +385,7 @@ export async function checkRemoteUpdatesAndBroadcasts({ user = null } = {}) {
             versionCode: Number(row.version_code),
             versionName: row.version_name || 'جديد',
             currentVersionCode: effectiveVersionCode,
-            currentVersionName: CURRENT_APK_VERSION_NAME,
+            currentVersionName: effectiveVersionName,
             releaseNotes: row.body || '',
             title: row.title || 'يتوفر تحديث جديد لتطبيق القرآن الكريم',
             apkDownloadUrl: row.apk_url || DIRECT_APK_DOWNLOAD_URL,
@@ -387,7 +422,7 @@ export async function checkRemoteUpdatesAndBroadcasts({ user = null } = {}) {
         isNative &&
         !updateInfo &&
         cfg.active !== false &&
-        Number(cfg.latestVersionCode || 0) > effectiveVersionCode
+        isStrictlyNewerRelease(cfg.latestVersionCode, cfg.latestVersionName)
       ) {
         const minSupported = Number(cfg.minSupportedVersionCode || 1);
         const isForce = Boolean(cfg.forceUpdate) || effectiveVersionCode < minSupported;
@@ -395,7 +430,7 @@ export async function checkRemoteUpdatesAndBroadcasts({ user = null } = {}) {
           versionCode: Number(cfg.latestVersionCode),
           versionName: cfg.latestVersionName || 'جديد',
           currentVersionCode: effectiveVersionCode,
-          currentVersionName: CURRENT_APK_VERSION_NAME,
+          currentVersionName: effectiveVersionName,
           releaseNotes: cfg.releaseNotes || '',
           title: 'يتوفر تحديث جديد لتطبيق القرآن الكريم',
           apkDownloadUrl: cfg.apkDownloadUrl || DIRECT_APK_DOWNLOAD_URL,
@@ -489,7 +524,7 @@ export async function publishRemoteBroadcast({
   body,
   kind = 'broadcast',
   versionCode = CURRENT_APK_VERSION_CODE + 1,
-  versionName = '4.1',
+  versionName = '4.2',
   apkUrl = DIRECT_APK_DOWNLOAD_URL,
   forceUpdate = false,
   minSupportedVersion = 1,

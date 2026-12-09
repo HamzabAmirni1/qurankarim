@@ -43,6 +43,7 @@ const INVOCATION_BLUEPRINTS = [
     bodyFr: 'Commencez votre matinée par le rappel d’Allah pour obtenir sérénité et bénédiction.',
     defaultTime: '06:30',
     defaultFreq: 'daily',
+    defaultEnabled: true,
     section: 'adhkar',
     category: 'adhkar',
   },
@@ -54,6 +55,7 @@ const INVOCATION_BLUEPRINTS = [
     bodyFr: 'Protégez votre soirée avec les invocations du soir et le dhikr.',
     defaultTime: '17:30',
     defaultFreq: 'daily',
+    defaultEnabled: true,
     section: 'adhkar',
     category: 'adhkar',
   },
@@ -65,6 +67,7 @@ const INVOCATION_BLUEPRINTS = [
     bodyFr: 'Louange à Allah qui nous a redonné vie après le sommeil.',
     defaultTime: '06:00',
     defaultFreq: 'daily',
+    defaultEnabled: false,
     section: 'adhkar',
     category: 'adhkar',
   },
@@ -76,6 +79,7 @@ const INVOCATION_BLUEPRINTS = [
     bodyFr: 'N’oubliez pas le dhikr après la prière : Astaghfirullah, SubhanAllah, Alhamdulillah, Allahu Akbar.',
     defaultTime: '13:45',
     defaultFreq: 'daily',
+    defaultEnabled: false,
     section: 'adhkar',
     category: 'adhkar',
   },
@@ -87,6 +91,7 @@ const INVOCATION_BLUEPRINTS = [
     bodyFr: 'Terminez la journée avec Ayat Al-Kursi, les sourates protectrices et les douas du sommeil.',
     defaultTime: '22:15',
     defaultFreq: 'daily',
+    defaultEnabled: true,
     section: 'adhkar',
     category: 'adhkar',
   },
@@ -98,6 +103,7 @@ const INVOCATION_BLUEPRINTS = [
     bodyFr: 'Rappel du douaa en sortant : Bismillah, tawakkaltu ‘ala Allah.',
     defaultTime: '08:30',
     defaultFreq: 'weekdays',
+    defaultEnabled: false,
     section: 'adhkar',
     category: 'adhkar',
   },
@@ -109,6 +115,7 @@ const INVOCATION_BLUEPRINTS = [
     bodyFr: 'Multipliez l’Istighfar et les salutations sur notre Prophète Muhammad ﷺ.',
     defaultTime: '15:30',
     defaultFreq: 'daily',
+    defaultEnabled: false,
     section: 'tasbih',
     category: 'adhkar',
   },
@@ -117,13 +124,14 @@ const INVOCATION_BLUEPRINTS = [
 const QURAN_BLUEPRINTS = [
   {
     id: 'daily_reading',
-    titleAr: 'القراءة اليومية للقرآن الكريم',
-    titleFr: 'Lecture quotidienne du Coran',
+    titleAr: 'تذكير قراءة القرآن اليومي',
+    titleFr: 'Rappel quotidien de lecture du Coran',
     bodyAr: 'خصص دقائق مباركة لتلاوة ما تيسّر من كتاب الله بتدبّر وخشوع.',
     bodyFr: 'Accordez quelques minutes bénies à la lecture méditée du Saint Coran.',
-    defaultTime: '09:30',
+    defaultTime: '20:00',
     defaultFreq: 'daily',
-    section: 'home',
+    defaultEnabled: true,
+    section: 'mushaf',
     category: 'quran',
   },
   {
@@ -134,6 +142,7 @@ const QURAN_BLUEPRINTS = [
     bodyFr: 'Votre wird quotidien vous attend — la régularité est la clé de la bénédiction.',
     defaultTime: '19:30',
     defaultFreq: 'daily',
+    defaultEnabled: false,
     section: 'ibadah',
     category: 'quran',
   },
@@ -145,6 +154,7 @@ const QURAN_BLUEPRINTS = [
     bodyFr: 'Révisez aujourd’hui les versets que vous avez mémorisés pour les ancrer.',
     defaultTime: '16:30',
     defaultFreq: 'daily',
+    defaultEnabled: false,
     section: 'hifz',
     category: 'quran',
   },
@@ -156,6 +166,7 @@ const QURAN_BLUEPRINTS = [
     bodyFr: 'Poursuivez votre progression dans votre plan de lecture complète du Coran.',
     defaultTime: '20:30',
     defaultFreq: 'daily',
+    defaultEnabled: false,
     section: 'khatma',
     category: 'quran',
   },
@@ -167,7 +178,8 @@ const QURAN_BLUEPRINTS = [
     bodyFr: 'Reprenez votre lecture là où vous vous étiez arrêté.',
     defaultTime: '21:15',
     defaultFreq: 'every2days',
-    section: 'quran',
+    defaultEnabled: false,
+    section: 'mushaf',
     category: 'quran',
   },
   {
@@ -178,7 +190,8 @@ const QURAN_BLUEPRINTS = [
     bodyFr: 'Quelques versets aujourd’hui suffisent pour raviver la lumière dans votre cœur.',
     defaultTime: '18:30',
     defaultFreq: 'every3days',
-    section: 'quran',
+    defaultEnabled: false,
+    section: 'mushaf',
     category: 'quran',
   },
 ];
@@ -188,14 +201,14 @@ export function getDefaultNotificationPrefs() {
   for (const key of PRAYER_KEYS) {
     prayers[key] = {
       enabled: true,
-      offsets: [0, 10],
+      offsets: [0],
     };
   }
 
   const invocations = {};
   for (const item of INVOCATION_BLUEPRINTS) {
     invocations[item.id] = {
-      enabled: true,
+      enabled: Boolean(item.defaultEnabled),
       time: item.defaultTime,
       frequency: item.defaultFreq,
     };
@@ -204,7 +217,7 @@ export function getDefaultNotificationPrefs() {
   const quran = {};
   for (const item of QURAN_BLUEPRINTS) {
     quran[item.id] = {
-      enabled: true,
+      enabled: Boolean(item.defaultEnabled),
       time: item.defaultTime,
       frequency: item.defaultFreq,
     };
@@ -226,19 +239,51 @@ export function getDefaultNotificationPrefs() {
   };
 }
 
+const CALM_NOTIF_MIGRATION_KEY = 'quran_notif_calm_preset_v1';
+
 export function loadNotificationPrefs() {
   const defaults = getDefaultNotificationPrefs();
   try {
     const raw = localStorage.getItem(NOTIF_PREFS_STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
-    return {
+    const merged = {
       ...defaults,
       ...parsed,
       prayers: mergeNestedMap(defaults.prayers, parsed.prayers),
       invocations: mergeNestedMap(defaults.invocations, parsed.invocations),
       quran: mergeNestedMap(defaults.quran, parsed.quran),
     };
+
+    // One-time migration from legacy noisy defaults (~23 alerts/day) to calm defaults
+    if (!localStorage.getItem(CALM_NOTIF_MIGRATION_KEY)) {
+      for (const key of PRAYER_KEYS) {
+        merged.prayers[key] = {
+          ...(merged.prayers[key] || {}),
+          offsets: [0],
+        };
+      }
+      for (const item of INVOCATION_BLUEPRINTS) {
+        if (!item.defaultEnabled) {
+          merged.invocations[item.id] = {
+            ...(merged.invocations[item.id] || {}),
+            enabled: false,
+          };
+        }
+      }
+      for (const item of QURAN_BLUEPRINTS) {
+        if (!item.defaultEnabled) {
+          merged.quran[item.id] = {
+            ...(merged.quran[item.id] || {}),
+            enabled: false,
+          };
+        }
+      }
+      localStorage.setItem(CALM_NOTIF_MIGRATION_KEY, '1');
+      localStorage.setItem(NOTIF_PREFS_STORAGE_KEY, JSON.stringify(merged));
+    }
+
+    return merged;
   } catch {
     return defaults;
   }
@@ -610,10 +655,18 @@ export function buildUpcomingSchedulePlan({
 
   const sound = !prefs.soundEnabled || prefs.soundChoice === 'silent' ? undefined : `${prefs.soundChoice}.wav`;
 
+  let adhanPrefs = null;
+  try {
+    adhanPrefs = JSON.parse(localStorage.getItem('quran_adhan_prefs_v1') || 'null');
+  } catch {
+    adhanPrefs = null;
+  }
+  const nativeAdhanActive = Capacitor.isNativePlatform() && adhanPrefs?.enabled !== false;
+
   for (let dayOffset = 0; dayOffset < MAX_SCHEDULE_AHEAD_DAYS; dayOffset += 1) {
     const dayBase = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset, 0, 0, 0, 0);
 
-    // 1. Five Daily Prayers (always highest priority, immune to quiet-hours block so Fajr is never silenced)
+    // 1. Five Daily Prayers (if Adhan is already enabled on Android for that prayer at offset 0, avoid duplicate popup)
     if (prayerTimes) {
       for (let pIdx = 0; pIdx < PRAYER_KEYS.length; pIdx += 1) {
         const key = PRAYER_KEYS[pIdx];
@@ -625,6 +678,9 @@ export function buildUpcomingSchedulePlan({
         const labelObj = PRAYER_LABELS[key];
 
         for (const offsetMin of offsets) {
+          if (nativeAdhanActive && offsetMin === 0 && adhanPrefs?.prayers?.[key] !== false) {
+            continue;
+          }
           const triggerAt = new Date(
             dayBase.getFullYear(),
             dayBase.getMonth(),
@@ -842,6 +898,16 @@ export async function syncAllLocalNotifications(context) {
       if (toCancel.length > 0) {
         await LocalNotifications.cancel({ notifications: toCancel });
       }
+    }
+    if (!localStorage.getItem('quran_notif_tray_cleaned_v41')) {
+      const delivered = await LocalNotifications.getDeliveredNotifications();
+      const staleDelivered = (delivered?.notifications || []).filter(
+        (n) => n.id >= APP_NOTIFICATION_MIN_ID && n.id <= APP_NOTIFICATION_MAX_ID
+      );
+      if (staleDelivered.length > 0) {
+        await LocalNotifications.removeDeliveredNotifications({ notifications: staleDelivered });
+      }
+      localStorage.setItem('quran_notif_tray_cleaned_v41', '1');
     }
   } catch {
     // ignore cancel errors

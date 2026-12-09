@@ -363,11 +363,11 @@ export default function NotificationCenterView({
             {prefs.masterEnabled ? <BellRing size={26} /> : <BellOff size={26} />}
           </div>
           <div className="notif-hero-text">
-            <h2>{isFr ? 'Centre des notifications intelligentes' : 'نظام الإشعارات الإسلامية الذكية'}</h2>
+            <h2>{isFr ? 'Centre des notifications intelligentes' : 'نظام الإشعارات الإسلامية الهادئة'}</h2>
             <p>
               {isFr
-                ? 'Rappels hors ligne précis pour les prières, les adhkar et votre wird coranique'
-                : 'تنبيهات مريحة ودقيقة تعمل بدون إنترنت للصلوات والأذكار والورد القرآني'}
+                ? 'Adhan des 5 prières, Adhkar Matin/Soir/Sommeil, et votre rappel quotidien du Coran à l’heure de votre choix'
+                : 'مضبوط بدون إزعاج: أذان الصلوات الخمس، أذكار الصباح والمساء والنوم فقط، وتذكير واحد لقراءة القرآن بالوقت الذي تختاره'}
             </p>
           </div>
           <button
@@ -483,6 +483,52 @@ export default function NotificationCenterView({
           </div>
         </div>
       )}
+
+      {/* Quick User-Chosen Quran Reading Time Card */}
+      {(() => {
+        const qCfg = prefs.quran?.daily_reading || { enabled: true, time: '20:00', frequency: 'daily' };
+        return (
+          <div className={`notif-item-card ${qCfg.enabled ? 'enabled' : 'disabled'}`} style={{ marginBottom: '0.65rem' }}>
+            <div className="notif-item-head">
+              <div className="notif-item-title-block">
+                <BookOpen size={20} color="var(--primary)" />
+                <div>
+                  <h4>{isFr ? 'Heure de rappel de lecture du Coran' : 'وقت تذكير قراءة القرآن اليومي'}</h4>
+                  <p className="notif-item-sub">
+                    {isFr
+                      ? 'Choisissez l’heure exacte à laquelle recevoir le rappel de lecture'
+                      : 'اختر الساعة الدقيقة التي يناسبك أن يصلك فيها التذكير اليومي لقراءة القرآن الكريم'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={`notif-toggle-pill ${qCfg.enabled ? 'on' : ''}`}
+                onClick={() => handleUpdateItem('quran', 'daily_reading', { enabled: !qCfg.enabled })}
+                aria-label="تفعيل تذكير قراءة القرآن"
+              >
+                <span className="notif-switch-knob" />
+              </button>
+            </div>
+            {qCfg.enabled && (
+              <div className="notif-schedule-controls">
+                <label className="notif-time-field">
+                  <Clock size={14} />
+                  <span>{isFr ? 'Heure :' : 'الساعة المختارة:'}</span>
+                  <input
+                    type="time"
+                    value={qCfg.time || '20:00'}
+                    onChange={(e) => {
+                      handleUpdateItem('quran', 'daily_reading', { time: e.target.value, enabled: true });
+                      showStatus(`تم ضبط تذكير قراءة القرآن اليومي على الساعة ${e.target.value} ✓`);
+                    }}
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Sub-navigation Tabs */}
       <div className="notif-subtabs-wrap">

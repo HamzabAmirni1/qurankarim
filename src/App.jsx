@@ -18,6 +18,7 @@ import {
   isFontCompatibleWithRiwaya,
 } from './data/quranFonts';
 import {
+  getAllRiwayat,
   getRiwayaById,
   getStoredRiwayaId,
   setStoredRiwayaId,
@@ -435,6 +436,10 @@ function App() {
   useEffect(() => {
     localStorage.setItem('readingFontFamily', readingFontFamily);
     document.documentElement.style.setProperty('--quran-reading-font', readingFontFamily);
+    const fObj = getFontById(readingFontFamily);
+    if (fObj?.fontFamilyKey && typeof document !== 'undefined' && document.fonts?.load) {
+      document.fonts.load(`24px "${fObj.fontFamilyKey}"`).catch(() => {});
+    }
   }, [readingFontFamily]);
   useEffect(() => { localStorage.setItem(LINE_HEIGHT_STORAGE_KEY, String(readingLineHeight)); }, [readingLineHeight]);
   useEffect(() => { localStorage.setItem(CONTRAST_STORAGE_KEY, readingContrast); }, [readingContrast]);
@@ -2990,8 +2995,9 @@ function App() {
                     </button>
                   </div>
                 </div>
-                <button type="button" className="icon-btn-rr" onClick={() => setFontPickerOpen(true)} title="اختيار الخط القرآني">
-                  <Type size={18} />
+                <button type="button" className="icon-btn-rr labeled" onClick={() => setFontPickerOpen(true)} title="تغيير الخط والرواية والحجم فوراً">
+                  <Type size={16} />
+                  <span>الخط والرواية</span>
                 </button>
                 <button type="button" className="icon-btn-rr" onClick={toggleSurahTranslation} title="إظهار/إخفاء الترجمة الفرنسية"><Languages size={18} /></button>
                 <div className="font-control">
@@ -3011,7 +3017,27 @@ function App() {
                 <div className="loader-full"><Loader2 className="animate-spin" size={42} /><span>جاري تجهيز المصحف...</span></div>
               ) : (
                 <div className="reading-room-layout">
-                  <div className="quran-text-container-premium">
+                  <div className="rr-quick-bar">
+                    <div className="rr-quick-strip" aria-label="تبديل الخط مباشرة">
+                      {QURAN_FONTS.map((f) => {
+                        const active = readingFontFamily === f.id;
+                        return (
+                          <button
+                            key={f.id}
+                            type="button"
+                            className={`rr-quick-chip ${active ? 'active' : ''}`}
+                            onClick={() => {
+                              setReadingFontFamily(f.id);
+                              notify(`تم تغيير الخط إلى ${f.name} ✓`, 'success');
+                            }}
+                          >
+                            {f.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="quran-text-container-premium" style={{ fontFamily: readingFontFamily }}>
                     <div
                       className={`quran-text-flow ${readingContrast === 'high' ? 'high-contrast' : ''}`}
                       style={{
@@ -3102,15 +3128,41 @@ function App() {
                           <div className="ts-header">
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
                               <Type size={19} />
-                              <h3 style={{ margin: 0 }}>اختيار خط المصحف الكريم</h3>
+                              <h3 style={{ margin: 0 }}>تخصيص الخط والرواية فوراً</h3>
                             </div>
                             <button type="button" aria-label="إغلاق" onClick={() => setFontPickerOpen(false)}>
                               <X size={21} />
                             </button>
                           </div>
-                          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '0 0 0.7rem' }}>
-                            جميع الخطوط مدمجة وتدعم رسم المصحف وعلامات الوقف والتشكيل الكامل بدقة بدون إنترنت:
-                          </p>
+
+                          <div className="rr-sheet-live-preview" dir="rtl" style={{ fontFamily: readingFontFamily, fontSize: `${Math.min(30, readingFontSize)}px`, lineHeight: readingLineHeight }}>
+                            {surahText?.ayahs?.[0]?.text || getRiwayaById(riwayaId).previewSample}
+                          </div>
+
+                          <div className="notif-offsets-row" style={{ marginBottom: '0.6rem', flexWrap: 'wrap' }}>
+                            {getAllRiwayat().map((r) => (
+                              <button
+                                key={r.id}
+                                type="button"
+                                className={`notif-chip-btn ${riwayaId === r.id ? 'active' : ''}`}
+                                onClick={() => handleSelectRiwaya(r.id)}
+                              >
+                                {r.nameAr}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', marginBottom: '0.7rem' }}>
+                            <label style={{ fontSize: '0.76rem', fontWeight: 700, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                              <span>الحجم: {readingFontSize}px</span>
+                              <input type="range" min="20" max="52" value={readingFontSize} onChange={(e) => setReadingFontSize(parseInt(e.target.value, 10))} />
+                            </label>
+                            <label style={{ fontSize: '0.76rem', fontWeight: 700, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                              <span>التباعد: {readingLineHeight}</span>
+                              <input type="range" min="1.7" max="2.8" step="0.1" value={readingLineHeight} onChange={(e) => setReadingLineHeight(parseFloat(e.target.value))} />
+                            </label>
+                          </div>
+
                           <div className="font-choice-stack">
                             {QURAN_FONTS.map((f) => {
                               const active = readingFontFamily === f.id;
@@ -3123,7 +3175,6 @@ function App() {
                                   onClick={() => {
                                     setReadingFontFamily(f.id);
                                     notify(`تم اعتماد ${f.name} ✓`, 'success');
-                                    setFontPickerOpen(false);
                                   }}
                                 >
                                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
@@ -3140,7 +3191,7 @@ function App() {
                                     className="font-choice-sample"
                                     style={{ fontFamily: f.id, fontSize: '1.25rem', lineHeight: 2.1, marginTop: '0.2rem' }}
                                   >
-                                    {getRiwayaById(riwayaId).previewSample}
+                                    {surahText?.ayahs?.[0]?.text || getRiwayaById(riwayaId).previewSample}
                                   </span>
                                 </button>
                               );

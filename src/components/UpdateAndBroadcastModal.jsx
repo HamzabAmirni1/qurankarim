@@ -403,7 +403,7 @@ export function DeveloperBroadcastPanel({ user, notify }) {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [versionCode, setVersionCode] = useState(CURRENT_APK_VERSION_CODE + 1);
-  const [versionName, setVersionName] = useState('4.1');
+  const [versionName, setVersionName] = useState('4.2');
   const [minSupportedVersion, setMinSupportedVersion] = useState(1);
   const [minAndroidSdk, setMinAndroidSdk] = useState(26);
   const [fileSizeBytes, setFileSizeBytes] = useState('');
