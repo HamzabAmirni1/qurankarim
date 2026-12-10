@@ -76,18 +76,7 @@ export function UpdateAndBroadcastOverlay({
       return false;
     }
   })();
-  const hasNativeUpdater = (() => {
-    try {
-      return (
-        typeof window !== 'undefined' &&
-        Boolean(window.QuranApkUpdater) &&
-        !isPlayStoreBuild &&
-        Boolean(window.QuranApkUpdater?.canRequestPackageInstalls?.())
-      );
-    } catch {
-      return false;
-    }
-  })();
+  const hasNativeUpdater = false;
 
   const [dlState, setDlState] = useState(() => {
     const initial = {

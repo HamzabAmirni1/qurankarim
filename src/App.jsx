@@ -2327,7 +2327,6 @@ function App() {
             currentPrayerKey={currentPrayerKey}
             lastRead={currentRiwayaLastRead}
             surahs={surahs}
-            onChangeCity={(nextCity) => fetchPrayerTimes(nextCity, prayerMethod, true)}
             onDetectLocation={detectLocation}
             dailyStats={{
               pagesReadToday: activityStats.pagesToday || 0,
@@ -2820,7 +2819,22 @@ function App() {
                 <ImeInput list="moroccan-cities" type="text" value={city} onChange={(val) => setCity(val)} placeholder="ابحث عن مدينة" />
                 <datalist id="moroccan-cities">{MOROCCAN_CITIES.map((c) => <option key={c} value={c} />)}</datalist>
                 <button type="button" className="login-btn" onClick={() => fetchPrayerTimes(city, prayerMethod, true)}>تحديث</button>
-                <button type="button" className="action-btn" onClick={detectLocation} style={{ background: 'var(--primary)', color: '#fff', padding: '0.7rem' }}><MapPin size={20} /></button>
+                <button type="button" className="action-btn" onClick={detectLocation} style={{ background: 'var(--primary)', color: '#fff', padding: '0.7rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', borderRadius: '12px' }} title="تحديد الموقع عبر GPS">
+                  <MapPin size={18} />
+                  <span style={{ fontSize: '0.78rem', fontWeight: 700 }}>GPS</span>
+                </button>
+              </div>
+              <div className="pill-choice-row" style={{ marginTop: '0.7rem' }}>
+                {MOROCCAN_CITIES.slice(0, 14).map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`surah-filter-pill ${city === c ? 'active' : ''}`}
+                    onClick={() => fetchPrayerTimes(c, prayerMethod, true)}
+                  >
+                    {c}
+                  </button>
+                ))}
               </div>
               <div className="pill-choice-row" style={{ marginTop: '0.85rem' }}>
                 {[

@@ -29,7 +29,6 @@ public class MainActivity extends BridgeActivity {
     private View insetsTarget;
     private QuranAudioService.AudioEventListener audioEventListener;
     private QuranDownloadService.DownloadEventListener downloadEventListener;
-    private ApkUpdater.UpdateEventListener apkUpdateEventListener;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -358,58 +357,6 @@ public class MainActivity extends BridgeActivity {
                     return BuildConfig.IS_PLAY_STORE;
                 }
             }, "QuranBuildInfo");
-
-            if (!BuildConfig.IS_PLAY_STORE) {
-                apkUpdateEventListener = jsonPayload -> runOnUiThread(() -> {
-                    if (getBridge() == null || getBridge().getWebView() == null) return;
-                    String js = "window.__onQuranApkUpdateEvent && window.__onQuranApkUpdateEvent(" + jsonPayload + ");";
-                    getBridge().getWebView().evaluateJavascript(js, null);
-                });
-                ApkUpdater.setEventListener(apkUpdateEventListener);
-
-                getBridge().getWebView().addJavascriptInterface(new Object() {
-                    @JavascriptInterface
-                    public String getInstalledInfo() {
-                        return ApkUpdater.getInstalledInfoJson(MainActivity.this);
-                    }
-
-                    @JavascriptInterface
-                    public boolean canRequestPackageInstalls() {
-                        return ApkUpdater.canRequestPackageInstalls(MainActivity.this);
-                    }
-
-                    @JavascriptInterface
-                    public String getCachedStatus(int versionCode, long expectedSize, String expectedSha256, String expectedCertSha256) {
-                        return ApkUpdater.getCachedDownloadStatusJson(
-                            MainActivity.this,
-                            versionCode,
-                            expectedSize,
-                            expectedSha256,
-                            expectedCertSha256
-                        );
-                    }
-
-                    @JavascriptInterface
-                    public void startDownload(String configJson) {
-                        ApkUpdater.startDownload(MainActivity.this, configJson);
-                    }
-
-                    @JavascriptInterface
-                    public void pauseDownload() {
-                        ApkUpdater.pauseDownload();
-                    }
-
-                    @JavascriptInterface
-                    public boolean installApk(int versionCode, String expectedSha256, String expectedCertSha256) {
-                        return ApkUpdater.installApk(
-                            MainActivity.this,
-                            versionCode,
-                            expectedSha256,
-                            expectedCertSha256
-                        );
-                    }
-                }, "QuranApkUpdater");
-            }
         }
 
         // Paint initial cold-start surface emerald so dark mode never flashes a black frame before WebView loads
