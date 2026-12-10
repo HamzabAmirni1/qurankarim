@@ -69,8 +69,25 @@ export function UpdateAndBroadcastOverlay({
   onDismissAnnouncement,
   onNavigate,
 }) {
-  const isPlayStoreBuild = typeof window !== 'undefined' && Boolean(window.QuranBuildInfo?.isPlayStore?.());
-  const hasNativeUpdater = typeof window !== 'undefined' && Boolean(window.QuranApkUpdater) && !isPlayStoreBuild;
+  const isPlayStoreBuild = (() => {
+    try {
+      return typeof window !== 'undefined' && Boolean(window.QuranBuildInfo?.isPlayStore?.());
+    } catch {
+      return false;
+    }
+  })();
+  const hasNativeUpdater = (() => {
+    try {
+      return (
+        typeof window !== 'undefined' &&
+        Boolean(window.QuranApkUpdater) &&
+        !isPlayStoreBuild &&
+        Boolean(window.QuranApkUpdater?.canRequestPackageInstalls?.())
+      );
+    } catch {
+      return false;
+    }
+  })();
 
   const [dlState, setDlState] = useState(() => {
     const initial = {

@@ -49,7 +49,7 @@ export const QURAN_FONTS = [
     nameEn: 'Amiri Quran',
     desc: 'خط المصحف الكلاسيكي المتقن المدمج في التطبيق — يدعم جميع الروايات والتشكيل والوقف الكامل',
     bundledOffline: true,
-    compatibleRiwayat: ['warsh', 'hafs', 'qalun'],
+    compatibleRiwayat: ['warsh', 'hafs', 'qalun', 'douri'],
     badge: 'مدمج أوفلاين ✓',
   },
   {
@@ -57,9 +57,9 @@ export const QURAN_FONTS = [
     fontFamilyKey: 'Scheherazade New',
     name: 'خط شهرزاد القرآني',
     nameEn: 'Scheherazade New',
-    desc: 'واضح ومريح للقراءة الطويلة بعلامات الضبط القرآنية الكاملة لورش وحفص وقالون',
+    desc: 'واضح ومريح للقراءة الطويلة بعلامات الضبط القرآنية الكاملة لورش وحفص وقالون والدوري',
     bundledOffline: true,
-    compatibleRiwayat: ['warsh', 'hafs', 'qalun'],
+    compatibleRiwayat: ['warsh', 'hafs', 'qalun', 'douri'],
     badge: 'مدمج أوفلاين ✓',
   },
   {
@@ -79,7 +79,7 @@ export const QURAN_FONTS = [
     nameEn: 'Amiri Naskh',
     desc: 'خط الطباعة الإسلامية الأصيلة بحروف بارزة ومقروئية عالية',
     bundledOffline: true,
-    compatibleRiwayat: ['hafs', 'warsh'],
+    compatibleRiwayat: ['hafs', 'warsh', 'douri'],
     badge: 'مدمج أوفلاين ✓',
   },
 ];

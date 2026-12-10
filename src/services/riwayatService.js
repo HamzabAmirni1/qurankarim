@@ -105,6 +105,8 @@ function buildSurahIndexFromKfgqpcArray(versesArray) {
     entry.ayahs.push({
       number: Number(row.id || ayahNum),
       numberInSurah: ayahNum,
+      surah_number: surahId,
+      ayah_number: ayahNum,
       text: stripTrailingVerseNumber(row.aya_text ?? row.text),
       page: row.page ? Number(row.page) : null,
       jozz: row.jozz ? Number(row.jozz) : null,
@@ -470,6 +472,8 @@ export async function getSurahForRiwaya(riwayaId, surahId, onProgress) {
           ayahs: found.ayahs.map((v) => ({
             number: v.number,
             numberInSurah: v.numberInSurah,
+            surah_number: sId,
+            ayah_number: v.numberInSurah,
             text: v.text,
             page: v.page || null,
             jozz: v.juz || null,
@@ -482,6 +486,18 @@ export async function getSurahForRiwaya(riwayaId, surahId, onProgress) {
   const err = new Error('riwaya_offline_not_downloaded');
   err.code = 'riwaya_offline_not_downloaded';
   throw err;
+}
+
+import riwayaHafsMap from '../data/riwayaHafsMap.json';
+
+export function getHafsAyahNumbersForRiwaya(riwayaId, surahId, ayahNumber) {
+  const rId = String(riwayaId || 'warsh');
+  const aNum = Number(ayahNumber);
+  if (!aNum || rId === 'hafs') return [aNum];
+  const mapped = riwayaHafsMap?.[rId]?.[String(surahId)]?.[String(aNum)];
+  if (Array.isArray(mapped) && mapped.length > 0) return mapped.map(Number);
+  if (Number.isFinite(Number(mapped)) && Number(mapped) > 0) return [Number(mapped)];
+  return [aNum];
 }
 
 export function matchReciterForRiwaya(reciters, riwayaId, currentReciterId = null) {

@@ -9,8 +9,8 @@ import {
   loadNotificationPrefs,
 } from '../notifications/notificationEngine';
 
-export const CURRENT_APK_VERSION_CODE = 11;
-export const CURRENT_APK_VERSION_NAME = '4.1';
+export const CURRENT_APK_VERSION_CODE = 12;
+export const CURRENT_APK_VERSION_NAME = '4.2';
 export const EXPECTED_SIGNING_CERT_SHA256 = '7df8ef84e0ae3aeca98fe09356b683224ede021faf452590dc9a0d97380aac75';
 export const ADMIN_EMAIL = 'hamzaamirni451@gmail.com';
 export const DEFAULT_APPS_UPDATE_URL = 'https://hamzaamirni.netlify.app/#apps';

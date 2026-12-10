@@ -139,32 +139,77 @@ export function registerMobileListeners({ onBackButton, onAppUrlOpen }) {
 
 export async function getDeviceCoordinates() {
   if (!isNativePlatform()) {
-    return new Promise((resolve, reject) => {
-      if (!navigator.geolocation) {
-        reject(new Error('Geolocation not supported'));
-        return;
+    if (navigator.geolocation) {
+      try {
+        const pos = await new Promise((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: true,
+            timeout: 7000,
+            maximumAge: 120000,
+          });
+        });
+        return pos.coords;
+      } catch {
+        try {
+          const coarse = await new Promise((resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+              enableHighAccuracy: false,
+              timeout: 10000,
+              maximumAge: 600000,
+            });
+          });
+          return coarse.coords;
+        } catch {
+          // Fall through to network geolocation fallback below
+        }
       }
-      navigator.geolocation.getCurrentPosition(
-        (pos) => resolve(pos.coords),
-        (err) => reject(err),
-        { enableHighAccuracy: true, timeout: 15000 }
-      );
-    });
-  }
-
-  const perm = await Geolocation.checkPermissions();
-  if (perm.location !== 'granted' && perm.coarseLocation !== 'granted') {
-    const req = await Geolocation.requestPermissions();
-    if (req.location !== 'granted' && req.coarseLocation !== 'granted') {
-      throw new Error('Location permission denied');
+    }
+  } else {
+    try {
+      const perm = await Geolocation.checkPermissions();
+      if (perm.location !== 'granted' && perm.coarseLocation !== 'granted') {
+        const req = await Geolocation.requestPermissions();
+        if (req.location !== 'granted' && req.coarseLocation !== 'granted') {
+          throw new Error('Location permission denied');
+        }
+      }
+      try {
+        const pos = await Geolocation.getCurrentPosition({
+          enableHighAccuracy: true,
+          timeout: 7000,
+          maximumAge: 120000,
+        });
+        if (pos?.coords) return pos.coords;
+      } catch {
+        const coarse = await Geolocation.getCurrentPosition({
+          enableHighAccuracy: false,
+          timeout: 12000,
+          maximumAge: 600000,
+        });
+        if (coarse?.coords) return coarse.coords;
+      }
+    } catch (nativeErr) {
+      if (String(nativeErr?.message || '').toLowerCase().includes('denied')) {
+        throw nativeErr;
+      }
     }
   }
 
-  const pos = await Geolocation.getCurrentPosition({
-    enableHighAccuracy: true,
-    timeout: 15000,
+  // Last-resort HTTPS IP geolocation fallback so GPS indoors / disabled hardware never hard-fails when online
+  const res = await fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=ar', {
+    signal: AbortSignal.timeout(7000),
   });
-  return pos.coords;
+  if (res.ok) {
+    const info = await res.json();
+    if (Number.isFinite(info?.latitude) && Number.isFinite(info?.longitude)) {
+      return {
+        latitude: info.latitude,
+        longitude: info.longitude,
+        approximateCity: info.city || info.locality || info.principalSubdivision || '',
+      };
+    }
+  }
+  throw new Error('Location unavailable');
 }
 
 export async function openExternalUrl(url) {

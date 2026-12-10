@@ -43,17 +43,25 @@ export function saveOverlayPrefs(prefs) {
 
 export function loadAdhanPrefs() {
   const defaults = {
-    enabled: true,
+    enabled: false,
     prayers: { Fajr: true, Dhuhr: true, Asr: true, Maghrib: true, Isha: true },
   };
   try {
     const raw = JSON.parse(localStorage.getItem(ADHAN_PREFS_KEY) || 'null');
     if (!raw || typeof raw !== 'object') return defaults;
-    return {
+    const migratedOff = localStorage.getItem('quran_adhan_default_off_v1');
+    const explicitUser = localStorage.getItem('quran_adhan_explicit_v1');
+    const merged = {
       ...defaults,
       ...raw,
       prayers: { ...defaults.prayers, ...(raw.prayers || {}) },
     };
+    if (!migratedOff && !explicitUser) {
+      merged.enabled = false;
+      localStorage.setItem('quran_adhan_default_off_v1', '1');
+      localStorage.setItem(ADHAN_PREFS_KEY, JSON.stringify(merged));
+    }
+    return merged;
   } catch {
     return defaults;
   }

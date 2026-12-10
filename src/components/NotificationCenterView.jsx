@@ -282,6 +282,10 @@ export default function NotificationCenterView({
   };
 
   const handleUpdateAdhanPrefs = async (patch) => {
+    try {
+      localStorage.setItem('quran_adhan_explicit_v1', '1');
+      localStorage.setItem('quran_adhan_default_off_v1', '1');
+    } catch { /* ignore */ }
     const enabling = patch.enabled === true && !adhanPrefs.enabled;
     const next = { ...adhanPrefs, ...patch };
     setAdhanPrefs(next);

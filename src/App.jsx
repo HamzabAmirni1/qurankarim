@@ -24,6 +24,7 @@ import {
   setStoredRiwayaId,
 } from './data/riwayatRegistry';
 import {
+  getHafsAyahNumbersForRiwaya,
   getSurahForRiwaya,
   matchReciterForRiwaya,
 } from './services/riwayatService';
@@ -306,6 +307,14 @@ function App() {
   const [lastRead, setLastRead] = useState(
     () => JSON.parse(localStorage.getItem('lastRead') || localStorage.getItem('lastReadBook') || 'null')
   );
+  const [lastReadByRiwaya, setLastReadByRiwaya] = useState(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('quran_last_read_by_riwaya_v1') || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
 
   // Reading Room States
   const [readingSurah, setReadingSurah] = useState(null);
@@ -389,6 +398,12 @@ function App() {
 
   const audioRef = useRef(new Audio());
   const ayahAudioRef = useRef(new Audio());
+  const ayahAudioQueueRef = useRef([]);
+  const ayahAudioMetaRef = useRef(null);
+  const readingSurahRef = useRef(readingSurah);
+  const surahTextRef = useRef(surahText);
+  const riwayaIdRef = useRef(riwayaId);
+  const playbackRateRef = useRef(playbackRate);
   const repeatAyahRef = useRef(false);
   const repeatSurahRef = useRef(repeatSurah);
   const continuousPlayRef = useRef(true);
@@ -397,8 +412,26 @@ function App() {
   const batchCancelRef = useRef(false);
   const selectedReciterRef = useRef(selectedReciter);
   const syncDownloadsRef = useRef(null);
+  const playAyahAudioRef = useRef(null);
   const userRef = useRef(user);
   const uiStateRef = useRef({ drawerOpen: false, fullPlayerOpen: false, readingSurah: null, tafsirModalOpen: false, locationPromptOpen: false, activeSection: 'home' });
+
+  const currentRiwayaLastRead = useMemo(() => {
+    const entry = lastReadByRiwaya?.[riwayaId];
+    if (entry && entry.surahId) return entry;
+    if (lastRead && (!lastRead.riwayaId || lastRead.riwayaId === riwayaId)) return lastRead;
+    return null;
+  }, [lastReadByRiwaya, riwayaId, lastRead]);
+
+  useEffect(() => {
+    readingSurahRef.current = readingSurah;
+    surahTextRef.current = surahText;
+    riwayaIdRef.current = riwayaId;
+    playbackRateRef.current = playbackRate;
+    if (ayahAudioRef.current) {
+      ayahAudioRef.current.playbackRate = playbackRate || 1;
+    }
+  }, [readingSurah, surahText, riwayaId, playbackRate]);
 
   useEffect(() => {
     repeatAyahRef.current = repeatAyah;
@@ -919,18 +952,66 @@ function App() {
 
     const ayahAudio = ayahAudioRef.current;
     const handleAyahEnded = () => {
-      if (repeatAyahRef.current) {
+      if (ayahAudioQueueRef.current.length > 0) {
+        const nextSeg = ayahAudioQueueRef.current.shift();
+        ayahAudio.src = nextSeg.url;
+        ayahAudio.playbackRate = playbackRateRef.current || 1;
+        ayahAudioMetaRef.current = {
+          ...(ayahAudioMetaRef.current || {}),
+          fallbackUrl: nextSeg.fallbackUrl,
+        };
+        ayahAudio.play().catch(() => {
+          setPlayingAyahKey('');
+          ayahAudioQueueRef.current = [];
+        });
+        return;
+      }
+      const meta = ayahAudioMetaRef.current;
+      if (repeatAyahRef.current && meta) {
+        if (playAyahAudioRef.current) {
+          playAyahAudioRef.current(meta.surahId, meta.ayahNumber, true, meta.continuous);
+          return;
+        }
         ayahAudio.currentTime = 0;
         ayahAudio.play().catch(() => {});
-      } else {
+        return;
+      }
+      if (meta?.continuous && readingSurahRef.current?.id === meta.surahId) {
+        const ayahs = surahTextRef.current?.ayahs || [];
+        const idx = ayahs.findIndex((a) => Number(a.numberInSurah) === Number(meta.ayahNumber));
+        const nextAyah = idx >= 0 && idx + 1 < ayahs.length ? ayahs[idx + 1] : null;
+        if (nextAyah && playAyahAudioRef.current) {
+          setActiveAyah(nextAyah);
+          scrollToAyah(nextAyah.numberInSurah);
+          playAyahAudioRef.current(meta.surahId, nextAyah.numberInSurah, true, true);
+          return;
+        }
+      }
+      ayahAudioMetaRef.current = null;
+      setPlayingAyahKey('');
+    };
+    const handleAyahPause = () => {
+      if (!repeatAyahRef.current && ayahAudioQueueRef.current.length === 0 && !ayahAudioMetaRef.current?.switching) {
         setPlayingAyahKey('');
       }
     };
-    const handleAyahPause = () => {
-      if (!repeatAyahRef.current) setPlayingAyahKey('');
+    const handleAyahError = () => {
+      const fb = ayahAudioMetaRef.current?.fallbackUrl;
+      if (fb && ayahAudio.src !== fb) {
+        ayahAudioMetaRef.current.fallbackUrl = null;
+        ayahAudio.src = fb;
+        ayahAudio.playbackRate = playbackRateRef.current || 1;
+        ayahAudio.play().catch(() => setPlayingAyahKey(''));
+        return;
+      }
+      ayahAudioQueueRef.current = [];
+      ayahAudioMetaRef.current = null;
+      setPlayingAyahKey('');
+      notify('تعذر تشغيل صوت هذه الآية — تحقق من الاتصال بالإنترنت', 'error');
     };
     ayahAudio.addEventListener('ended', handleAyahEnded);
     ayahAudio.addEventListener('pause', handleAyahPause);
+    ayahAudio.addEventListener('error', handleAyahError);
 
     return () => {
       if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
@@ -952,6 +1033,7 @@ function App() {
       audio.removeEventListener('error', handleAudioError);
       ayahAudio.removeEventListener('ended', handleAyahEnded);
       ayahAudio.removeEventListener('pause', handleAyahPause);
+      ayahAudio.removeEventListener('error', handleAyahError);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1108,10 +1190,10 @@ function App() {
   const detectLocation = async () => {
     notify('جاري تحديد موقعك...', 'info');
     try {
-      const { latitude, longitude } = await getDeviceCoordinates();
+      const { latitude, longitude, city: fallbackIpCity } = await getDeviceCoordinates();
       const [prayerRes, geoRes] = await Promise.all([
-        axios.get(`https://api.aladhan.com/v1/timings?latitude=${latitude}&longitude=${longitude}&method=${prayerMethod}`),
-        axios.get(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=ar`)
+        axios.get(`https://api.aladhan.com/v1/timings?latitude=${latitude}&longitude=${longitude}&method=${prayerMethod}`, { timeout: 8000 }),
+        axios.get(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=ar`, { timeout: 5000 }).catch(() => null),
       ]);
       const timings = prayerRes.data.data.timings;
       setPrayerTimes(timings);
@@ -1119,14 +1201,14 @@ function App() {
       setupHijriInfo(hijri);
       localStorage.setItem('cached_prayers', JSON.stringify({ timings, hijri }));
 
-      const detectedCity = geoRes.data.city || geoRes.data.locality || 'الموقع الحالي';
+      const detectedCity = geoRes?.data?.city || geoRes?.data?.locality || fallbackIpCity || 'الموقع الحالي';
       setCity(detectedCity);
       localStorage.setItem('city', detectedCity);
       syncNativeAdhanSchedule(loadAdhanPrefs(), timings, detectedCity);
       notify(`تم تحديد موقعك: ${detectedCity}`, 'success');
     } catch (e) {
       if (e?.message?.includes('denied')) notify('يرجى السماح بصلاحية الموقع من إعدادات الهاتف', 'error');
-      else notify('فشل تحديد الموقع أو جلب أوقات الصلاة', 'error');
+      else notify('فشل تحديد الموقع أو جلب أوقات الصلاة — يمكنك اختيار المدينة يدوياً', 'error');
     }
   };
 
@@ -1217,7 +1299,9 @@ function App() {
   };
 
   const fetchTafsir = async (surahId, ayahId, isIndependent = false) => {
-    const cacheKey = `cached_tafsir_${surahId}_${ayahId}`;
+    const activeRiwaya = riwayaIdRef.current || riwayaId;
+    const hafsAyahs = getHafsAyahNumbersForRiwaya(activeRiwaya, surahId, ayahId);
+    const cacheKey = `cached_tafsir_v2_${activeRiwaya}_${surahId}_${ayahId}`;
     const cachedTafsir = (() => {
       try {
         return JSON.parse(localStorage.getItem(cacheKey) || 'null');
@@ -1226,11 +1310,25 @@ function App() {
       }
     })();
 
+    // Always resolve exact displayed Arabic verse text in the active Riwaya first
+    let riwayaAyahText = '';
+    if (!isIndependent && readingSurah?.id === Number(surahId)) {
+      const match = surahText?.ayahs?.find((a) => Number(a.numberInSurah) === Number(ayahId));
+      if (match?.text) riwayaAyahText = match.text;
+    }
+    if (!riwayaAyahText) {
+      try {
+        const loaded = await getSurahForRiwaya(activeRiwaya, surahId);
+        const match = loaded?.surahData?.ayahs?.find((a) => Number(a.numberInSurah) === Number(ayahId));
+        if (match?.text) riwayaAyahText = match.text;
+      } catch { /* fallback to API arabic_text */ }
+    }
+
     if (!isIndependent) {
       setTafsirModalError('');
       setTafsirModalOpen(true);
       if (cachedTafsir) {
-        setSelectedTafsir(cachedTafsir);
+        setSelectedTafsir(riwayaAyahText ? { ...cachedTafsir, arabic_text: riwayaAyahText } : cachedTafsir);
         return;
       }
       setSelectedTafsir(null);
@@ -1238,8 +1336,22 @@ function App() {
 
     setTafsirLoading(true);
     try {
-      const { data } = await axios.get(`${TAFSIR_API}/${surahId}/${ayahId}`, { timeout: 6000 });
-      const result = data?.result || null;
+      const responses = await Promise.all(
+        hafsAyahs.map((hNum) => axios.get(`${TAFSIR_API}/${surahId}/${hNum}`, { timeout: 6000 }))
+      );
+      const items = responses.map((r) => r?.data?.result).filter(Boolean);
+      const first = items[0] || null;
+      const surahMeta = surahs.find((s) => s.id === Number(surahId));
+      const result = first
+        ? {
+            ...first,
+            aya: Number(ayahId),
+            sura: surahMeta?.name || first.sura,
+            arabic_text: riwayaAyahText || items.map((it) => it.arabic_text).join(' ۝ '),
+            translation: items.map((it) => it.translation).filter(Boolean).join('\n\n'),
+            riwayaId: activeRiwaya,
+          }
+        : null;
       if (result) {
         try {
           localStorage.setItem(cacheKey, JSON.stringify(result));
@@ -1249,8 +1361,9 @@ function App() {
       else setSelectedTafsir(result);
     } catch {
       if (cachedTafsir) {
-        if (isIndependent) setIndependentTafsir(cachedTafsir);
-        else setSelectedTafsir(cachedTafsir);
+        const finalCached = riwayaAyahText ? { ...cachedTafsir, arabic_text: riwayaAyahText } : cachedTafsir;
+        if (isIndependent) setIndependentTafsir(finalCached);
+        else setSelectedTafsir(finalCached);
       } else if (isIndependent) {
         notify('يتطلب جلب التفسير اتصالاً بالإنترنت', 'error');
       } else {
@@ -1314,20 +1427,33 @@ function App() {
 
   const saveBookmark = async (ayah) => {
     if (!readingSurah || !ayah) return;
+    const activeR = riwayaIdRef.current || riwayaId;
+    const activeRDef = getRiwayaById(activeR);
     const data = {
       surahId: readingSurah.id,
       surahName: readingSurah.name,
       ayahNumber: ayah.numberInSurah,
+      riwayaId: activeR,
+      riwayaName: activeRDef.shortName || activeRDef.nameAr,
       date: formatArabicDate(new Date()),
     };
     setLastRead(data);
     localStorage.setItem('lastRead', JSON.stringify(data));
     localStorage.setItem('lastReadBook', JSON.stringify(data));
+    setLastReadByRiwaya((prev) => {
+      const nextMap = { ...(prev || {}), [activeR]: data };
+      try {
+        localStorage.setItem('quran_last_read_by_riwaya_v1', JSON.stringify(nextMap));
+      } catch { /* ignore */ }
+      return nextMap;
+    });
     setActiveAyah(ayah);
 
     setBookmarks((prev) => {
-      const filtered = prev.filter((b) => !(b.surahId === data.surahId && b.ayahNumber === data.ayahNumber));
-      const next = [data, ...filtered].slice(0, 30);
+      const filtered = prev.filter(
+        (b) => !(b.surahId === data.surahId && b.ayahNumber === data.ayahNumber && (b.riwayaId || activeR) === data.riwayaId)
+      );
+      const next = [data, ...filtered].slice(0, 40);
       localStorage.setItem('reading_bookmarks', JSON.stringify(next));
       return next;
     });
@@ -1403,6 +1529,10 @@ function App() {
     }
 
     notify(`تم التبديل إلى ${def.nameAr} ✓`, 'success');
+    const savedForRiwaya = lastReadByRiwaya?.[def.id];
+    if (savedForRiwaya) {
+      setLastRead(savedForRiwaya);
+    }
 
     // If a Surah is currently open in Reading Room, reload its text immediately in the new Riwaya
     if (readingSurah) {
@@ -1467,34 +1597,63 @@ function App() {
     }
   };
 
-  const playAyahAudio = (surahId, ayahNumber, forcePlay = false) => {
+  const playAyahAudio = (surahId, ayahNumber, forcePlay = false, continuous = false) => {
     const key = `${surahId}:${ayahNumber}`;
     if (!forcePlay && playingAyahKey === key && !ayahAudioRef.current.paused) {
+      ayahAudioQueueRef.current = [];
+      ayahAudioMetaRef.current = null;
       ayahAudioRef.current.pause();
       setPlayingAyahKey('');
       notify('تم إيقاف تلاوة الآية مؤقتاً', 'info');
       return;
     }
+    const activeR = riwayaIdRef.current || riwayaId;
+    const hafsNums = getHafsAyahNumbersForRiwaya(activeR, surahId, ayahNumber);
     const s3 = String(surahId).padStart(3, '0');
-    const a3 = String(ayahNumber).padStart(3, '0');
-    const url = `https://everyayah.com/data/Alafasy_128kbps/${s3}${a3}.mp3`;
+    const segments = hafsNums.map((hNum) => {
+      const a3 = String(hNum).padStart(3, '0');
+      const fallbackUrl = `https://everyayah.com/data/Alafasy_128kbps/${s3}${a3}.mp3`;
+      const primaryUrl = activeR === 'warsh'
+        ? `https://everyayah.com/data/warsh/warsh_yassin_al_jazaery_64kbps/${s3}${a3}.mp3`
+        : fallbackUrl;
+      return { url: primaryUrl, fallbackUrl };
+    });
+    const [firstSeg, ...restSegs] = segments;
     audioRef.current.pause();
     if (hasNativeAudio()) window.QuranNativeAudio.pause();
     setIsPlaying(false);
+    ayahAudioQueueRef.current = restSegs;
+    ayahAudioMetaRef.current = {
+      surahId: Number(surahId),
+      ayahNumber: Number(ayahNumber),
+      riwayaId: activeR,
+      continuous: Boolean(continuous),
+      fallbackUrl: firstSeg.fallbackUrl !== firstSeg.url ? firstSeg.fallbackUrl : null,
+      switching: true,
+    };
     setPlayingAyahKey(key);
-    ayahAudioRef.current.src = url;
-    ayahAudioRef.current.loop = repeatAyahRef.current;
-    notify(
-      repeatAyahRef.current
-        ? `تلاوة مع التكرار للحفظ • الآية ${ayahNumber} 🔁`
-        : `جاري تشغيل تلاوة الآية ${ayahNumber}...`,
-      'info'
-    );
+    ayahAudioRef.current.src = firstSeg.url;
+    ayahAudioRef.current.playbackRate = playbackRateRef.current || 1;
+    ayahAudioRef.current.loop = !continuous && restSegs.length === 0 && repeatAyahRef.current;
+    if (!continuous || !forcePlay) {
+      notify(
+        repeatAyahRef.current
+          ? `تلاوة مع التكرار للحفظ • الآية ${ayahNumber} 🔁`
+          : continuous
+            ? `تلاوة متتابعة مع التظليل من الآية ${ayahNumber}...`
+            : `جاري تشغيل تلاوة الآية ${ayahNumber}...`,
+        'info'
+      );
+    }
+    ayahAudioMetaRef.current.switching = false;
     ayahAudioRef.current.play().catch(() => {
+      ayahAudioQueueRef.current = [];
+      ayahAudioMetaRef.current = null;
       setPlayingAyahKey('');
       notify('يتطلب تشغيل الآية اتصالاً بالإنترنت', 'error');
     });
   };
+  playAyahAudioRef.current = playAyahAudio;
 
   const toggleRepeatSurah = () => {
     const next = !repeatSurah;
@@ -2166,8 +2325,10 @@ function App() {
             prayerTimes={prayerTimes}
             nextPrayerInfo={nextPrayerInfo}
             currentPrayerKey={currentPrayerKey}
-            lastRead={lastRead}
+            lastRead={currentRiwayaLastRead}
             surahs={surahs}
+            onChangeCity={(nextCity) => fetchPrayerTimes(nextCity, prayerMethod, true)}
+            onDetectLocation={detectLocation}
             dailyStats={{
               pagesReadToday: activityStats.pagesToday || 0,
               ayahsMemorized: memorizedTotal,
@@ -2182,7 +2343,7 @@ function App() {
               notify('تقبل الله طاعتك!', 'success');
             }}
             onNavigate={(sec) => setActiveSection(sec)}
-            onOpenReading={(s) => openReadingMode(s, lastRead?.surahId === s?.id ? lastRead.ayahNumber : null)}
+            onOpenReading={(s) => openReadingMode(s, currentRiwayaLastRead?.surahId === s?.id ? currentRiwayaLastRead.ayahNumber : null)}
             onListenVerse={(v) => playAyahAudio(v.surahId, v.ayahNumber)}
             onShareText={shareTextContent}
             onFavoriteVerse={(v) => toggleFavoriteAyah({ id: v.surahId, name: v.surahName }, v)}
@@ -2208,14 +2369,14 @@ function App() {
                   <small>• تغيير</small>
                 </button>
               </div>
-              {lastRead && (
+              {currentRiwayaLastRead && (
                 <button
                   type="button"
                   className="resume-inline-btn"
-                  onClick={() => openReadingMode(surahs.find((s) => s.id === lastRead.surahId) || surahs[0], lastRead.ayahNumber)}
+                  onClick={() => openReadingMode(surahs.find((s) => s.id === currentRiwayaLastRead.surahId) || surahs[0], currentRiwayaLastRead.ayahNumber)}
                 >
                   <Bookmark size={16} />
-                  <span>متابعة القراءة: سورة {lastRead.surahName} (آية {lastRead.ayahNumber})</span>
+                  <span>متابعة القراءة ({getRiwayaById(riwayaId).shortName}): سورة {currentRiwayaLastRead.surahName} (آية {currentRiwayaLastRead.ayahNumber})</span>
                 </button>
               )}
 
@@ -2309,7 +2470,7 @@ function App() {
                   const isDownloaded = downloadedSurahIds.includes(surah.id);
                   const isFav = favorites.includes(surah.id);
                   const isMeccan = surah.makkia === 1 || surah.revelationType === 'Meccan';
-                  const savedMarkAyah = pinnedMarks[surah.id] || (lastRead?.surahId === surah.id ? lastRead.ayahNumber : null);
+                  const savedMarkAyah = pinnedMarks[surah.id] || (currentRiwayaLastRead?.surahId === surah.id ? currentRiwayaLastRead.ayahNumber : null);
                   return (
                     <div key={surah.id} className="card surah-card">
                       <div className="surah-info" onClick={() => openReadingMode(surah, savedMarkAyah)} style={{ cursor: 'pointer' }}>
@@ -2382,14 +2543,25 @@ function App() {
               setNotes(next);
               localStorage.setItem('personal_notes', JSON.stringify(next));
             }}
-            onRemoveBookmark={(sId, aNum) => {
-              const next = bookmarks.filter((b) => !(b.surahId === sId && b.ayahNumber === aNum));
+            onRemoveBookmark={(sId, aNum, bmRiwayaId) => {
+              const next = bookmarks.filter(
+                (b) => !(b.surahId === sId && b.ayahNumber === aNum && (!bmRiwayaId || b.riwayaId === bmRiwayaId))
+              );
               setBookmarks(next);
               localStorage.setItem('reading_bookmarks', JSON.stringify(next));
             }}
             onToggleFavoriteSurah={toggleFavorite}
             onRemoveFavoriteAyah={removeFavoriteAyah}
-            onOpenSurah={(s, ayahNum) => openReadingMode(s, ayahNum)}
+            onOpenSurah={(s, ayahNum, bmRiwayaId) => {
+              if (bmRiwayaId && bmRiwayaId !== riwayaId) {
+                const def = getRiwayaById(bmRiwayaId);
+                setRiwayaId(def.id);
+                setStoredRiwayaId(def.id);
+                openReadingMode(s, ayahNum, def.id);
+                return;
+              }
+              openReadingMode(s, ayahNum);
+            }}
             onPlaySurah={(s) => playSurah(s)}
           />
         )}
@@ -2941,12 +3113,12 @@ function App() {
                 </div>
               </div>
               <div className="rr-controls-right">
-                {(pinnedMarks[readingSurah.id] || (lastRead?.surahId === readingSurah.id && lastRead.ayahNumber)) && (
+                {(pinnedMarks[readingSurah.id] || (currentRiwayaLastRead?.surahId === readingSurah.id && currentRiwayaLastRead.ayahNumber)) && (
                   <button
                     type="button"
                     className="bookmark-jump-pill"
                     onClick={() => {
-                      const markNum = Number(pinnedMarks[readingSurah.id] || lastRead?.ayahNumber);
+                      const markNum = Number(pinnedMarks[readingSurah.id] || currentRiwayaLastRead?.ayahNumber);
                       const target = surahText?.ayahs?.find((a) => a.numberInSurah === markNum);
                       if (target) setActiveAyah(target);
                       scrollToAyah(markNum);
@@ -2955,7 +3127,7 @@ function App() {
                     title="الانتقال الفوري لعلامة موضع القراءة"
                   >
                     <Bookmark size={13} fill="currentColor" />
-                    <span>موضعي: آية {pinnedMarks[readingSurah.id] || lastRead?.ayahNumber}</span>
+                    <span>موضعي: آية {pinnedMarks[readingSurah.id] || currentRiwayaLastRead?.ayahNumber}</span>
                   </button>
                 )}
                 <div className="rr-header-audio-player">
@@ -3019,6 +3191,41 @@ function App() {
                 <div className="reading-room-layout">
                   <div className="rr-quick-bar">
                     <div className="rr-quick-strip" aria-label="تبديل الخط مباشرة">
+                      <button
+                        type="button"
+                        className={`rr-quick-chip ${playingAyahKey.startsWith(`${readingSurah.id}:`) ? 'active' : ''}`}
+                        onClick={() => {
+                          if (playingAyahKey.startsWith(`${readingSurah.id}:`)) {
+                            const activeNum = Number(playingAyahKey.split(':')[1] || 1);
+                            playAyahAudio(readingSurah.id, activeNum, false, false);
+                            return;
+                          }
+                          const startNum = activeAyah?.numberInSurah || surahText?.ayahs?.[0]?.numberInSurah || 1;
+                          const targetObj = surahText?.ayahs?.find((a) => a.numberInSurah === startNum);
+                          if (targetObj) setActiveAyah(targetObj);
+                          scrollToAyah(startNum);
+                          playAyahAudio(readingSurah.id, startNum, true, true);
+                        }}
+                      >
+                        {playingAyahKey.startsWith(`${readingSurah.id}:`) ? '⏸ إيقاف التلاوة' : '▶ تلاوة بالتظليل'}
+                      </button>
+                      <button
+                        type="button"
+                        className="rr-quick-chip"
+                        onClick={() => {
+                          const speeds = [0.75, 1, 1.25, 1.5];
+                          const idx = speeds.indexOf(playbackRate);
+                          const nextRate = speeds[(idx + 1) % speeds.length];
+                          setPlaybackRate(nextRate);
+                          if (hasNativeAudio()) window.QuranNativeAudio.setRate(nextRate);
+                          else audioRef.current.playbackRate = nextRate;
+                          ayahAudioRef.current.playbackRate = nextRate;
+                          notify(`سرعة التلاوة: ${nextRate}x`, 'info');
+                        }}
+                        title="تغيير سرعة التلاوة"
+                      >
+                        {playbackRate}x
+                      </button>
                       {QURAN_FONTS.map((f) => {
                         const active = readingFontFamily === f.id;
                         return (
@@ -3053,8 +3260,9 @@ function App() {
                         )}
                       {surahText?.ayahs.map((ayah) => {
                         const isPinned = Number(pinnedMarks[readingSurah.id]) === ayah.numberInSurah;
-                        const isBookmarked = isPinned || (lastRead?.ayahNumber === ayah.numberInSurah && lastRead?.surahId === readingSurah.id);
-                        const isSelected = activeAyah?.numberInSurah === ayah.numberInSurah;
+                        const isBookmarked = isPinned || (currentRiwayaLastRead?.ayahNumber === ayah.numberInSurah && currentRiwayaLastRead?.surahId === readingSurah.id);
+                        const isPlayingAyah = playingAyahKey === `${readingSurah.id}:${ayah.numberInSurah}`;
+                        const isSelected = isPlayingAyah || activeAyah?.numberInSurah === ayah.numberInSurah;
                         const isFlashing = flashAyahNum === ayah.numberInSurah;
                         return (
                           <React.Fragment key={ayah.number}>
@@ -3514,6 +3722,7 @@ function App() {
           setPlaybackRate(rate);
           if (hasNativeAudio()) window.QuranNativeAudio.setRate(rate);
           else audioRef.current.playbackRate = rate;
+          if (ayahAudioRef.current) ayahAudioRef.current.playbackRate = rate;
         }}
         onChangeVolume={(vol) => {
           setVolume(vol);

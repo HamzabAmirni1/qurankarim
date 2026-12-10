@@ -217,3 +217,28 @@ export const CHALLENGES_DATA = [
         source: "مقولة مأثورة"
     }
 ];
+
+export const MOROCCAN_CITIES = [
+  'Casablanca',
+  'Rabat',
+  'Marrakesh',
+  'Fes',
+  'Tangier',
+  'Agadir',
+  'Meknes',
+  'Oujda',
+  'Kenitra',
+  'Tetouan',
+  'Safi',
+  'Mohammedia',
+  'Errachidia',
+  'Khouribga',
+  'El Jadida',
+  'Beni Mellal',
+  'Nador',
+  'Taza',
+  'Settat',
+  'Ouarzazate',
+  'Laayoune',
+  'Dakhla',
+];

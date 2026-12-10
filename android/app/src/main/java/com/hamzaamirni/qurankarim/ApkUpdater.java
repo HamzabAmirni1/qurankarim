@@ -212,9 +212,13 @@ public class ApkUpdater {
 
     public static boolean canRequestPackageInstalls(Context ctx) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            return ctx.getPackageManager().canRequestPackageInstalls();
+            try {
+                return ctx.getPackageManager().canRequestPackageInstalls();
+            } catch (Throwable ignored) {
+                return false;
+            }
         }
-        return true;
+        return false;
     }
 
     public static void pauseDownload() {
@@ -456,12 +460,14 @@ public class ApkUpdater {
     public static boolean installApk(Context ctx, int versionCode, String expectedSha256, String expectedCertSha256) {
         if (!canRequestPackageInstalls(ctx)) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Intent permIntent = new Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:" + ctx.getPackageName())
-                );
-                permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(permIntent);
+                try {
+                    Intent permIntent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + ctx.getPackageName())
+                    );
+                    permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    ctx.startActivity(permIntent);
+                } catch (Throwable ignored) { /* ignore if permission not declared */ }
             }
             return false;
         }

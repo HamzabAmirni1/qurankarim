@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { DAILY_VERSES, VERIFIED_HADITHS } from '../data/islamicContent';
 import { formatArabicDate, toLatinDigits } from '../utils/dateLocale';
-import { CHALLENGES_DATA } from '../data/challenges';
+import { CHALLENGES_DATA, MOROCCAN_CITIES } from '../data/challenges';
 import { isNativePlatform } from '../mobile';
 import { DEFAULT_APPS_UPDATE_URL } from '../services/remoteConfigService';
 import { t } from '../i18n';
@@ -122,7 +122,11 @@ export default function HomeView({
   onShareText,
   onFavoriteVerse,
   onOpenSite,
+  onChangeCity,
+  onDetectLocation,
 }) {
+  const [cityPickerOpen, setCityPickerOpen] = useState(false);
+  const [cityDraft, setCityDraft] = useState(city || 'Casablanca');
   const hour = new Date().getHours();
   const greetingText = hour < 17 ? t(language, 'greetingMorning') : t(language, 'greetingEvening');
   const gregorianDate = formatArabicDate(new Date(), {
@@ -217,7 +221,7 @@ export default function HomeView({
       </section>
 
       {/* C. Prayer Times Card */}
-      <section className="card home-prayer-card">
+      <section className="card home-prayer-card" onClick={() => onNavigate('prayers')} style={{ cursor: 'pointer' }}>
         <div className="home-prayer-top">
           <div>
             <span className="home-prayer-label">{t(language, 'nextPrayer')}</span>
@@ -227,9 +231,34 @@ export default function HomeView({
                 <span className="home-prayer-exact">{nextPrayerInfo.time}</span>
               )}
             </div>
-            <div className="home-prayer-city">
-              <MapPin size={14} />
-              <span>{city}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', marginTop: '0.25rem' }}>
+              <button
+                type="button"
+                className="home-prayer-city"
+                style={{ background: 'rgba(4,120,87,0.1)', border: '1px solid rgba(4,120,87,0.22)', borderRadius: '999px', padding: '0.24rem 0.7rem', cursor: 'pointer' }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setCityDraft(city || 'Casablanca');
+                  setCityPickerOpen(true);
+                }}
+              >
+                <MapPin size={14} color="var(--primary)" />
+                <span>{city}</span>
+                <small style={{ color: 'var(--primary)', fontWeight: 800, marginInlineStart: '4px' }}>• تغيير</small>
+              </button>
+              {onDetectLocation && (
+                <button
+                  type="button"
+                  style={{ background: 'var(--primary)', color: '#fff', border: 'none', borderRadius: '999px', padding: '0.24rem 0.7rem', fontSize: '0.72rem', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDetectLocation();
+                  }}
+                >
+                  <Compass size={12} />
+                  <span>GPS دقيق</span>
+                </button>
+              )}
             </div>
           </div>
           <div className="home-countdown-box">
@@ -496,6 +525,66 @@ export default function HomeView({
           </button>
         </div>
       </section>
+
+      {/* Inline City & GPS Switcher Modal */}
+      {cityPickerOpen && (
+        <div className="apk-update-overlay" onClick={() => setCityPickerOpen(false)}>
+          <div className="perm-guide-modal" onClick={(e) => e.stopPropagation()} dir="rtl">
+            <h3 style={{ margin: 0 }}>تغيير المدينة وتحديد الموقع (GPS)</h3>
+            <p className="perm-guide-reason">اختر مدينتك أو استخدم GPS لضبط مواقيت الصلاة بدقة:</p>
+            <div className="city-input-group">
+              <input
+                list="home-moroccan-cities"
+                type="text"
+                value={cityDraft}
+                onChange={(e) => setCityDraft(e.target.value)}
+                placeholder="اكتب اسم المدينة..."
+              />
+              <datalist id="home-moroccan-cities">
+                {MOROCCAN_CITIES.map((c) => <option key={c} value={c} />)}
+              </datalist>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', maxHeight: '140px', overflowY: 'auto' }}>
+              {MOROCCAN_CITIES.slice(0, 12).map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className={`notif-mini-pill ${cityDraft === c ? 'active' : ''}`}
+                  onClick={() => setCityDraft(c)}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="apk-update-primary-btn"
+              onClick={() => {
+                if (cityDraft.trim() && onChangeCity) onChangeCity(cityDraft.trim());
+                setCityPickerOpen(false);
+              }}
+            >
+              حفظ المدينة وتحديث المواقيت
+            </button>
+            {onDetectLocation && (
+              <button
+                type="button"
+                className="setting-secondary-btn"
+                onClick={() => {
+                  setCityPickerOpen(false);
+                  onDetectLocation();
+                }}
+              >
+                <MapPin size={16} />
+                <span>تحديد موقعي الآن عبر GPS</span>
+              </button>
+            )}
+            <button type="button" className="setting-secondary-btn" onClick={() => setCityPickerOpen(false)}>
+              إغلاق
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

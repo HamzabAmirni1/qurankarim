@@ -62,6 +62,26 @@ export const QURAN_RIWAYAT = [
     bundledOffline: true,
     previewSample: 'وَقَالُواْ اتَّخَذَ اللَّهُ وَلَداً سُبْحَٰنَهُۥ بَل لَّهُۥ مَا فِے السَّمَٰوَٰتِ',
   },
+  {
+    id: 'douri',
+    nameAr: 'رواية الدوري عن أبي عمرو',
+    nameEn: 'Ad-Douri An Abi Amr',
+    badgeAr: 'مدمجة أوفلاين',
+    isMoroccoPrimary: false,
+    subtitleAr: 'رواية الإمام الدوري عن أبي عمرو البصري — نص مجمع الملك فهد (يعمل أوفلاين)',
+    sourceAr: 'مجمع الملك فهد لطباعة المصحف الشريف • القارئ محمود خليل الحصري',
+    rewayaIds: [13],
+    preferredReciterNames: ['محمود خليل الحصري', 'نورين محمد صديق', 'مفتاح السلطني'],
+    recommendedFontId: "'Amiri Quran', serif",
+    compatibleFontIds: ["'Amiri Quran', serif", "'Scheherazade New', serif", "'Amiri', serif"],
+    localUrl: './data/riwayat/DooriData_v09.json',
+    dataUrl: 'https://cdn.jsdelivr.net/gh/thetruetruth/quran-data-kfgqpc@main/doori/data/DooriData_v09.json',
+    expectedBytes: 2762955,
+    expectedSha256: '169b949d6cedd93ddb21728c16057d5ac7faf673ac10e0f213bb5dec1dc90d7d',
+    expectedVerses: 6217,
+    bundledOffline: true,
+    previewSample: 'مَٰلِكِ يَوۡمِ اِ۬لدِّينِۖ ۝ إِيَّاكَ نَعۡبُدُ وَإِيَّاكَ نَسۡتَعِينُۖ',
+  },
 ];
 
 const EXTRA_RIWAYAT = [];

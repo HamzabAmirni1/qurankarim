@@ -135,18 +135,21 @@ export default function FavoritesView({
         ) : (
           <div className="search-results-list">
             {bookmarks.map((bm) => (
-              <div key={`${bm.surahId}-${bm.ayahNumber}`} className="card tasbih-history-item">
+              <div key={`${bm.riwayaId || 'legacy'}-${bm.surahId}-${bm.ayahNumber}`} className="card tasbih-history-item">
                 <div
                   style={{ flex: 1, cursor: 'pointer' }}
                   onClick={() => {
                     const s = surahs.find((item) => item.id === bm.surahId) || { id: bm.surahId, name: bm.surahName };
-                    onOpenSurah(s, bm.ayahNumber);
+                    onOpenSurah(s, bm.ayahNumber, bm.riwayaId || null);
                   }}
                 >
-                  <strong>سورة {bm.surahName} — آية {bm.ayahNumber}</strong>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                    <strong>سورة {bm.surahName} — آية {bm.ayahNumber}</strong>
+                    {bm.riwayaName && <span className="riwaya-badge">{bm.riwayaName}</span>}
+                  </div>
                   <small style={{ display: 'block', color: 'var(--text-muted)' }}>{bm.date}</small>
                 </div>
-                <button type="button" className="action-btn" onClick={() => onRemoveBookmark(bm.surahId, bm.ayahNumber)}>
+                <button type="button" className="action-btn" onClick={() => onRemoveBookmark(bm.surahId, bm.ayahNumber, bm.riwayaId)}>
                   <Trash2 size={15} />
                 </button>
               </div>
